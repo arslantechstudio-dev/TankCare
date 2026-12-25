@@ -138,7 +138,9 @@ export const TANK_SIZE_PRESETS = [
   '3,000+ gal',
 ] as const;
 
-export const HERO_IMAGE_PATH = '/src/assets/images/hero_tank_cleaning_1798194388379.jpg';
-export const OVERHEAD_IMAGE_PATH = '/src/assets/images/service_overhead_tank_1798194389036.jpg';
-export const UNDERGROUND_IMAGE_PATH = '/src/assets/images/service_underground_tank_1798194389360.jpg';
-export const APP_ICON_PATH = '/src/assets/images/app_icon_mark_1798194388861.jpg';
+const BASE_URL = import.meta.env.BASE_URL;
+
+export const HERO_IMAGE_PATH = `${BASE_URL}src/assets/images/hero_tank_cleaning_1798194388379.jpg`;
+export const OVERHEAD_IMAGE_PATH = `${BASE_URL}src/assets/images/service_overhead_tank_1798194389036.jpg`;
+export const UNDERGROUND_IMAGE_PATH = `${BASE_URL}src/assets/images/service_underground_tank_1798194389360.jpg`;
+export const APP_ICON_PATH = `${BASE_URL}src/assets/images/app_icon_mark_1798194388861.jpg`;
