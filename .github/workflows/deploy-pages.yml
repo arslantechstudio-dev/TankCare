@@ -24,14 +24,14 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: '24'
 
       - name: Install dependencies
         run: npm install --legacy-peer-deps
-        
+
       - name: Build production PWA
         env:
-                   VITE_BASE_PATH: /
+          VITE_BASE_PATH: /
           VITE_APK_URL: https://github.com/arslantechstudio-dev/arslantechstudio-dev.github.io/releases/latest/download/TankCare.apk
         run: npm run build
 
