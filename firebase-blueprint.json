@@ -1,0 +1,275 @@
+{
+  "entities": {
+    "Order": {
+      "title": "Water Tank Cleaning Order",
+      "description": "A customer booking request for water tank cleaning in Bahria Town Lahore. Strictly private to the booking owner and arslanhyder028@gmail.com.",
+      "type": "object",
+      "properties": {
+        "customerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "customerEmail": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 200
+        },
+        "customerName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "phone": {
+          "type": "string",
+          "minLength": 7,
+          "maxLength": 24,
+          "pattern": "^[0-9+\\-\\s()]{7,24}$"
+        },
+        "sector": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "block": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "houseAddress": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 240
+        },
+        "mapLocationUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "tankType": {
+          "type": "string",
+          "enum": ["overhead", "underground", "both"]
+        },
+        "tankSize": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "tankCount": {
+          "type": "integer"
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "date": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+          "maxLength": 10
+        },
+        "slotId": {
+          "type": "string",
+          "pattern": "^[0-9]{4}_[0-9]{4}$",
+          "maxLength": 9
+        },
+        "lockId": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}__[0-9]{4}_[0-9]{4}$",
+          "maxLength": 21
+        },
+        "status": {
+          "type": "string",
+          "enum": ["requested", "quoted", "accepted", "declined", "on_the_way", "completed"]
+        },
+        "quoteAmount": {
+          "type": "number"
+        },
+        "adminNote": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "beforePhotoUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "afterPhotoUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "rating": {
+          "type": "integer"
+        },
+        "ratingComment": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "preferredLang": {
+          "type": "string",
+          "enum": ["en", "ur"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "customerUid",
+        "customerEmail",
+        "customerName",
+        "phone",
+        "sector",
+        "block",
+        "houseAddress",
+        "tankType",
+        "tankSize",
+        "tankCount",
+        "notes",
+        "date",
+        "slotId",
+        "lockId",
+        "status",
+        "quoteAmount",
+        "adminNote",
+        "beforePhotoUrl",
+        "afterPhotoUrl",
+        "rating",
+        "ratingComment",
+        "preferredLang",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SlotLock": {
+      "title": "Public Slot Lock",
+      "description": "Zero-PII availability lock ensuring at most one booking or admin block per date/slot in Asia/Karachi.",
+      "type": "object",
+      "properties": {
+        "date": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+          "maxLength": 10
+        },
+        "slotId": {
+          "type": "string",
+          "pattern": "^[0-9]{4}_[0-9]{4}$",
+          "maxLength": 9
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["booked", "blocked"]
+        },
+        "orderId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "reason": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["date", "slotId", "kind", "createdAt"]
+    },
+    "ScheduleSettings": {
+      "title": "Public Schedule Settings",
+      "description": "Admin-managed slot definitions, blocked full dates, and Not available today date marker (Asia/Karachi).",
+      "type": "object",
+      "properties": {
+        "notAvailableTodayDate": {
+          "type": "string",
+          "maxLength": 10
+        },
+        "blockedDates": {
+          "type": "array"
+        },
+        "satThuSlots": {
+          "type": "array"
+        },
+        "fridaySlots": {
+          "type": "array"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "notAvailableTodayDate",
+        "blockedDates",
+        "satThuSlots",
+        "fridaySlots",
+        "updatedAt"
+      ]
+    },
+    "UserPreference": {
+      "title": "User Preferences",
+      "description": "Minimal non-sensitive user profile storing preferred language.",
+      "type": "object",
+      "properties": {
+        "displayName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "preferredLang": {
+          "type": "string",
+          "enum": ["en", "ur"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["displayName", "preferredLang", "createdAt", "updatedAt"]
+    },
+    "AdminRecord": {
+      "title": "Admin Allowlist Record",
+      "description": "Trusted administrator membership marker keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 200
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["email", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/Order" },
+      "description": "Private customer water tank cleaning orders with optional before/after photo links and customer ratings."
+    },
+    "/slotLocks/{lockId}": {
+      "schema": { "$ref": "#/entities/SlotLock" },
+      "description": "Public zero-PII schedule availability locks enforcing one booking per slot."
+    },
+    "/settings/schedule": {
+      "schema": { "$ref": "#/entities/ScheduleSettings" },
+      "description": "Admin-edited slot configuration, blocked dates, and Not available today flag."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserPreference" },
+      "description": "Minimal per-user UI preferences (language)."
+    },
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Admin role documents readable/writable only by arslanhyder028@gmail.com."
+    }
+  }
+}

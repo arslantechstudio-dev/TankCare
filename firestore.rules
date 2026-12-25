@@ -1,0 +1,420 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Reusable Hardened Primitives
+    // -------------------------------------------------------------------------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    // Admin access is strictly restricted to verified arslanhyder028@gmail.com
+    function isAdmin() {
+      return isVerified()
+        && request.auth.token.email == 'arslanhyder028@gmail.com';
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidSlotId(slotId) {
+      return slotId is string
+        && slotId.size() == 9
+        && slotId.matches('^[0-9]{4}_[0-9]{4}$');
+    }
+
+    function isValidDateStr(d) {
+      return d is string && d.size() == 10 && d.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    function isValidLockId(lockId, dateStr, slotId) {
+      return lockId is string
+        && lockId.size() == 21
+        && lockId.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}__[0-9]{4}_[0-9]{4}$')
+        && lockId == dateStr + '__' + slotId;
+    }
+
+    function isValidOptionalUrl(val) {
+      return val is string
+        && val.size() <= 500
+        && (val == '' || val.matches('^https?://[^\\s]+$'));
+    }
+
+    // -------------------------------------------------------------------------
+    // Entity Validation Blueprints (called on BOTH create and update)
+    // -------------------------------------------------------------------------
+    function isValidOrder(data) {
+      return data.keys().hasAll([
+          'customerUid',
+          'customerEmail',
+          'customerName',
+          'phone',
+          'sector',
+          'block',
+          'houseAddress',
+          'tankType',
+          'tankSize',
+          'tankCount',
+          'notes',
+          'date',
+          'slotId',
+          'lockId',
+          'status',
+          'quoteAmount',
+          'adminNote',
+          'preferredLang',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'customerUid',
+          'customerEmail',
+          'customerName',
+          'phone',
+          'sector',
+          'block',
+          'houseAddress',
+          'mapLocationUrl',
+          'tankType',
+          'tankSize',
+          'tankCount',
+          'notes',
+          'date',
+          'slotId',
+          'lockId',
+          'status',
+          'quoteAmount',
+          'adminNote',
+          'beforePhotoUrl',
+          'afterPhotoUrl',
+          'rating',
+          'ratingComment',
+          'preferredLang',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.customerUid)
+        && data.customerEmail is string && data.customerEmail.size() >= 3 && data.customerEmail.size() <= 200
+        && data.customerName is string && data.customerName.size() >= 2 && data.customerName.size() <= 100
+        && data.phone is string && data.phone.size() >= 7 && data.phone.size() <= 24 && data.phone.matches('^[0-9+\\-\\s()]{7,24}$')
+        && data.sector is string && data.sector.size() >= 1 && data.sector.size() <= 80
+        && data.block is string && data.block.size() >= 1 && data.block.size() <= 60
+        && data.houseAddress is string && data.houseAddress.size() >= 3 && data.houseAddress.size() <= 240
+        && (!('mapLocationUrl' in data) || isValidOptionalUrl(data.mapLocationUrl))
+        && data.tankType in ['overhead', 'underground', 'both']
+        && data.tankSize is string && data.tankSize.size() >= 1 && data.tankSize.size() <= 60
+        && data.tankCount is int && data.tankCount >= 1 && data.tankCount <= 10
+        && data.notes is string && data.notes.size() <= 500
+        && isValidDateStr(data.date)
+        && isValidSlotId(data.slotId)
+        && isValidLockId(data.lockId, data.date, data.slotId)
+        && data.status in ['requested', 'quoted', 'accepted', 'declined', 'on_the_way', 'completed']
+        && (data.quoteAmount == null || (data.quoteAmount is number && data.quoteAmount > 0 && data.quoteAmount <= 500000))
+        && data.adminNote is string && data.adminNote.size() <= 400
+        && (!('beforePhotoUrl' in data) || isValidOptionalUrl(data.beforePhotoUrl))
+        && (!('afterPhotoUrl' in data) || isValidOptionalUrl(data.afterPhotoUrl))
+        && (!('rating' in data) || data.rating == null || (data.rating is int && data.rating >= 1 && data.rating <= 5))
+        && (!('ratingComment' in data) || (data.ratingComment is string && data.ratingComment.size() <= 300))
+        && data.preferredLang in ['en', 'ur']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSlotLock(data, lockId) {
+      return data.keys().hasAll(['date', 'slotId', 'kind', 'createdAt'])
+        && data.keys().hasOnly(['date', 'slotId', 'kind', 'orderId', 'reason', 'createdAt'])
+        && isValidDateStr(data.date)
+        && isValidSlotId(data.slotId)
+        && isValidLockId(lockId, data.date, data.slotId)
+        && data.kind in ['booked', 'blocked']
+        && data.createdAt is timestamp
+        && (!('orderId' in data) || isValidId(data.orderId))
+        && (!('reason' in data) || (data.reason is string && data.reason.size() <= 120));
+    }
+
+    function isValidScheduleSettings(data) {
+      return data.keys().hasAll([
+          'notAvailableTodayDate',
+          'blockedDates',
+          'satThuSlots',
+          'fridaySlots',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'notAvailableTodayDate',
+          'blockedDates',
+          'satThuSlots',
+          'fridaySlots',
+          'updatedAt'
+        ])
+        && data.notAvailableTodayDate is string
+        && (data.notAvailableTodayDate == '' || isValidDateStr(data.notAvailableTodayDate))
+        && data.blockedDates is list
+        && data.blockedDates.size() <= 120
+        && (data.blockedDates.size() == 0 || isValidDateStr(data.blockedDates[0]))
+        && data.satThuSlots is list
+        && data.satThuSlots.size() <= 12
+        && (data.satThuSlots.size() == 0 || (
+          data.satThuSlots[0] is map
+          && data.satThuSlots[0].keys().hasAll(['id', 'startHour', 'startMinute', 'endHour', 'endMinute', 'labelEn', 'labelUr'])
+          && data.satThuSlots[0].keys().hasOnly(['id', 'startHour', 'startMinute', 'endHour', 'endMinute', 'labelEn', 'labelUr', 'shortEn', 'shortUr'])
+          && isValidSlotId(data.satThuSlots[0].id)
+          && data.satThuSlots[0].labelEn is string && data.satThuSlots[0].labelEn.size() <= 60
+          && data.satThuSlots[0].labelUr is string && data.satThuSlots[0].labelUr.size() <= 60
+        ))
+        && data.fridaySlots is list
+        && data.fridaySlots.size() <= 12
+        && (data.fridaySlots.size() == 0 || (
+          data.fridaySlots[0] is map
+          && data.fridaySlots[0].keys().hasAll(['id', 'startHour', 'startMinute', 'endHour', 'endMinute', 'labelEn', 'labelUr'])
+          && data.fridaySlots[0].keys().hasOnly(['id', 'startHour', 'startMinute', 'endHour', 'endMinute', 'labelEn', 'labelUr', 'shortEn', 'shortUr'])
+          && isValidSlotId(data.fridaySlots[0].id)
+          && data.fridaySlots[0].labelEn is string && data.fridaySlots[0].labelEn.size() <= 60
+          && data.fridaySlots[0].labelUr is string && data.fridaySlots[0].labelUr.size() <= 60
+        ))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserPreference(data) {
+      return data.keys().hasAll(['displayName', 'preferredLang', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['displayName', 'preferredLang', 'createdAt', 'updatedAt'])
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100
+        && data.preferredLang in ['en', 'ur']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminRecord(data) {
+      return data.keys().hasAll(['email', 'createdAt'])
+        && data.keys().hasOnly(['email', 'createdAt'])
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && data.createdAt is timestamp;
+    }
+
+    // -------------------------------------------------------------------------
+    // Health check document for startup testConnection()
+    // -------------------------------------------------------------------------
+    match /test/connection {
+      allow get: if true;
+      allow list, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // /settings/schedule — Public zero-PII schedule, blocked dates & slots
+    // -------------------------------------------------------------------------
+    match /settings/schedule {
+      allow get: if true;
+      allow list: if false;
+
+      allow create, update: if isAdmin()
+        && isValidScheduleSettings(incoming())
+        && incoming().updatedAt == request.time;
+
+      allow delete: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // /orders/{orderId} — Private customer orders (PII isolated)
+    // -------------------------------------------------------------------------
+    match /orders/{orderId} {
+      allow get: if isSignedIn() && isValidId(orderId) && (
+        existing().customerUid == request.auth.uid || isAdmin()
+      );
+
+      allow list: if isSignedIn() && (
+        existing().customerUid == request.auth.uid || isAdmin()
+      );
+
+      allow create: if isVerified()
+        && isValidId(orderId)
+        && isValidOrder(incoming())
+        && incoming().customerUid == request.auth.uid
+        && incoming().customerEmail == request.auth.token.email
+        && incoming().status == 'requested'
+        && incoming().quoteAmount == null
+        && incoming().adminNote == ''
+        && (!('beforePhotoUrl' in incoming()) || incoming().beforePhotoUrl == '')
+        && (!('afterPhotoUrl' in incoming()) || incoming().afterPhotoUrl == '')
+        && (!('rating' in incoming()) || incoming().rating == null)
+        && (!('ratingComment' in incoming()) || incoming().ratingComment == '')
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && existsAfter(/databases/$(database)/documents/slotLocks/$(incoming().lockId))
+        && getAfter(/databases/$(database)/documents/slotLocks/$(incoming().lockId)).data.kind == 'booked'
+        && getAfter(/databases/$(database)/documents/slotLocks/$(incoming().lockId)).data.orderId == orderId
+        && getAfter(/databases/$(database)/documents/slotLocks/$(incoming().lockId)).data.date == incoming().date
+        && getAfter(/databases/$(database)/documents/slotLocks/$(incoming().lockId)).data.slotId == incoming().slotId;
+
+      allow update: if isVerified()
+        && isValidId(orderId)
+        && isValidOrder(incoming())
+        && incoming().customerUid == existing().customerUid
+        && incoming().customerEmail == existing().customerEmail
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Admin updates quote, status, note, photos, or reschedules atomically
+          (isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status',
+              'quoteAmount',
+              'adminNote',
+              'beforePhotoUrl',
+              'afterPhotoUrl',
+              'date',
+              'slotId',
+              'lockId',
+              'updatedAt'
+            ])
+            && (
+              incoming().lockId == existing().lockId
+              || (
+                existsAfter(/databases/$(database)/documents/slotLocks/$(incoming().lockId))
+                && getAfter(/databases/$(database)/documents/slotLocks/$(incoming().lockId)).data.kind == 'booked'
+                && getAfter(/databases/$(database)/documents/slotLocks/$(incoming().lockId)).data.orderId == orderId
+                && getAfter(/databases/$(database)/documents/slotLocks/$(incoming().lockId)).data.date == incoming().date
+                && getAfter(/databases/$(database)/documents/slotLocks/$(incoming().lockId)).data.slotId == incoming().slotId
+              )
+            ))
+          // Action: Customer accepts a quoted order
+          || (existing().customerUid == request.auth.uid
+            && existing().status == 'quoted'
+            && incoming().status == 'accepted'
+            && incoming().date == existing().date
+            && incoming().slotId == existing().slotId
+            && incoming().lockId == existing().lockId
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+          // Action: Customer declines a quoted order (terminal for customer)
+          || (existing().customerUid == request.auth.uid
+            && existing().status == 'quoted'
+            && incoming().status == 'declined'
+            && incoming().date == existing().date
+            && incoming().slotId == existing().slotId
+            && incoming().lockId == existing().lockId
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+          // Action: Customer rates a completed order (1-5 stars + optional comment)
+          || (existing().customerUid == request.auth.uid
+            && existing().status == 'completed'
+            && incoming().date == existing().date
+            && incoming().slotId == existing().slotId
+            && incoming().lockId == existing().lockId
+            && ('rating' in incoming())
+            && incoming().rating is int
+            && incoming().rating >= 1 && incoming().rating <= 5
+            && incoming().diff(existing()).affectedKeys().hasOnly(['rating', 'ratingComment', 'updatedAt']))
+        );
+
+      allow delete: if isAdmin() && isValidId(orderId);
+    }
+
+    // -------------------------------------------------------------------------
+    // /slotLocks/{lockId} — Zero-PII public slot availability & admin blocks
+    // -------------------------------------------------------------------------
+    match /slotLocks/{lockId} {
+      allow get: if isValidId(lockId) && (resource == null || existing().kind in ['booked', 'blocked']);
+
+      allow list: if existing().kind in ['booked', 'blocked'];
+
+      allow create: if isVerified()
+        && isValidId(lockId)
+        && isValidSlotLock(incoming(), lockId)
+        && incoming().createdAt == request.time
+        && (
+          // Admin blocking a slot manually
+          (isAdmin()
+            && incoming().kind == 'blocked'
+            && !('orderId' in incoming()))
+          // Admin atomically booking a new slot during reschedule
+          || (isAdmin()
+            && incoming().kind == 'booked'
+            && ('orderId' in incoming())
+            && existsAfter(/databases/$(database)/documents/orders/$(incoming().orderId))
+            && getAfter(/databases/$(database)/documents/orders/$(incoming().orderId)).data.lockId == lockId)
+          // Customer atomically locking a slot for a brand-new order
+          || (incoming().kind == 'booked'
+            && ('orderId' in incoming())
+            && !('reason' in incoming())
+            && existsAfter(/databases/$(database)/documents/orders/$(incoming().orderId))
+            && getAfter(/databases/$(database)/documents/orders/$(incoming().orderId)).data.customerUid == request.auth.uid
+            && getAfter(/databases/$(database)/documents/orders/$(incoming().orderId)).data.lockId == lockId)
+        );
+
+      // Never allow overwriting an existing lock (prevents double booking)
+      allow update: if false;
+
+      allow delete: if isVerified() && isValidId(lockId) && (
+        isAdmin()
+        || (existing().kind == 'booked'
+          && ('orderId' in existing())
+          && existsAfter(/databases/$(database)/documents/orders/$(existing().orderId))
+          && get(/databases/$(database)/documents/orders/$(existing().orderId)).data.status == 'quoted'
+          && getAfter(/databases/$(database)/documents/orders/$(existing().orderId)).data.customerUid == request.auth.uid
+          && getAfter(/databases/$(database)/documents/orders/$(existing().orderId)).data.status == 'declined')
+      );
+    }
+
+    // -------------------------------------------------------------------------
+    // /users/{userId} — Minimal non-PII user language preferences
+    // -------------------------------------------------------------------------
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if false;
+
+      allow create: if isVerified()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserPreference(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerified()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserPreference(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'preferredLang', 'updatedAt']);
+
+      allow delete: if isOwner(userId) || isAdmin();
+    }
+
+    // -------------------------------------------------------------------------
+    // /admins/{adminUid} — Strictly admin-only metadata registry
+    // -------------------------------------------------------------------------
+    match /admins/{adminUid} {
+      allow get: if isAdmin() && isValidId(adminUid);
+      allow list: if isAdmin();
+
+      allow create: if isAdmin()
+        && isValidId(adminUid)
+        && isValidAdminRecord(incoming())
+        && incoming().createdAt == request.time;
+
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(adminUid);
+    }
+  }
+}

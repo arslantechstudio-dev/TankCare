@@ -1,0 +1,6 @@
+{
+  "name": "TankCare",
+  "description": "Water tank cleaning service exclusively in Bahria Town Lahore. Book overhead or underground tank cleaning in English or Urdu with live slot availability, custom quotes, and WhatsApp order confirmation.",
+  "requestFramePermissions": ["geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,67 @@
+@import "tailwindcss";
+
+@theme {
+  --color-ocean: #0B4F5C;
+  --color-ocean-dark: #073842;
+  --color-ocean-soft: #E8F2F4;
+  --color-surface: #FFFFFF;
+  --color-canvas: #F6F8F8;
+  --color-ink: #111C20;
+  --color-ink-muted: #516167;
+  --color-hairline: #DCE4E6;
+  --color-whatsapp: #128C4A;
+  --color-whatsapp-dark: #0E703B;
+  --font-display: "Outfit", "Plus Jakarta Sans", system-ui, sans-serif;
+  --font-sans: "Plus Jakarta Sans", "Noto Sans Arabic", system-ui, sans-serif;
+  --font-urdu-ui: "Noto Sans Arabic", "Plus Jakarta Sans", system-ui, sans-serif;
+  --font-urdu-display: "Noto Nastaliq Urdu", "Noto Sans Arabic", system-ui, serif;
+}
+
+@layer base {
+  html {
+    background-color: #F6F8F8;
+    color: #111C20;
+    font-family: var(--font-sans);
+    scroll-behavior: smooth;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  html[dir="rtl"] {
+    font-family: var(--font-urdu-ui);
+  }
+
+  .font-heading {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+
+  html[dir="rtl"] .font-heading {
+    font-family: var(--font-urdu-display);
+    line-height: 1.7;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Safe bottom area for iOS standalone PWA */
+  .pb-safe {
+    padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+  }
+
+  /* Hide scrollbars cleanly for horizontal date strip */
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+  .no-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
