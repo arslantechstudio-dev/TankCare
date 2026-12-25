@@ -18,6 +18,7 @@ import {
   Globe,
   LogOut,
   ShieldCheck,
+  X,
 } from 'lucide-react';
 import { AdminView } from './components/AdminView';
 import { BookingForm } from './components/BookingForm';
@@ -28,6 +29,7 @@ import { OfflineIndicator, PWAInstallButton } from './components/PWAControls';
 import {
   auth,
   db,
+  getAuthErrorMessage,
   handleFirestoreError,
   OperationType,
   signInWithGoogle,
@@ -95,6 +97,7 @@ export default function App() {
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
   const [slotLocks, setSlotLocks] = useState<Record<string, SlotLockRecord>>({});
   const [scheduleSettings, setScheduleSettings] = useState<ScheduleSettings>(
     DEFAULT_SCHEDULE_SETTINGS,
@@ -139,6 +142,8 @@ export default function App() {
         setIsAdmin(false);
         return;
       }
+
+      setAuthError(null);
 
       // Admin panel is visible strictly to verified arslanhyder028@gmail.com
       const strictAdmin =
@@ -259,6 +264,15 @@ export default function App() {
     }
   };
 
+  const handleHeaderSignIn = async () => {
+    setAuthError(null);
+    try {
+      await signInWithGoogle();
+    } catch (err) {
+      setAuthError(getAuthErrorMessage(err, lang));
+    }
+  };
+
   const scrollToBooking = () => {
     setView('book');
     window.setTimeout(() => {
@@ -355,7 +369,7 @@ export default function App() {
               ) : (
                 <button
                   type="button"
-                  onClick={() => void signInWithGoogle()}
+                  onClick={() => void handleHeaderSignIn()}
                   className="inline-flex min-h-[40px] items-center rounded-lg bg-[#0B4F5C] px-3.5 text-xs font-semibold text-white hover:bg-[#073842] transition-colors whitespace-nowrap shrink-0"
                 >
                   {t.signIn}
@@ -364,6 +378,25 @@ export default function App() {
             </div>
           </div>
         </header>
+
+        {authError && (
+          <div
+            role="alert"
+            className="border-b border-[#F5C6C6] bg-[#FDF2F2] px-4 py-2.5 text-xs text-[#A62E2E]"
+          >
+            <div className="mx-auto flex max-w-6xl items-start justify-between gap-3">
+              <p className="font-medium leading-relaxed break-words">{authError}</p>
+              <button
+                type="button"
+                onClick={() => setAuthError(null)}
+                aria-label={t.close}
+                className="shrink-0 rounded p-0.5 hover:bg-[#F5C6C6]/40"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+        )}
 
         <main className="mx-auto w-full max-w-6xl flex-1 px-4 sm:px-6 py-5 sm:py-9 pb-24 md:pb-12">
           {view === 'book' && (

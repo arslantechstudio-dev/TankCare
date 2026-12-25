@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import {
   db,
+  getAuthErrorMessage,
   handleFirestoreError,
   OperationType,
   signInWithGoogle,
@@ -217,8 +218,8 @@ export const BookingForm: React.FC<BookingFormProps> = ({
     setSigningIn(true);
     try {
       await signInWithGoogle();
-    } catch {
-      setErrorMsg(t.submitFailedError);
+    } catch (err) {
+      setErrorMsg(getAuthErrorMessage(err, lang));
     } finally {
       setSigningIn(false);
     }
@@ -406,7 +407,11 @@ export const BookingForm: React.FC<BookingFormProps> = ({
       if (msg === 'SLOT_ALREADY_TAKEN' || msg === 'DATE_BLOCKED' || lower.includes('already exists')) {
         setErrorMsg(t.slotTakenError);
       } else {
-        setErrorMsg(t.submitFailedError);
+        const errCode =
+          typeof error === 'object' && error !== null && 'code' in error
+            ? String((error as { code?: unknown }).code || '')
+            : '';
+        setErrorMsg(errCode ? `${t.submitFailedError} (${errCode})` : t.submitFailedError);
         try {
           handleFirestoreError(error, OperationType.WRITE, `orders/${orderRef.id}`);
         } catch {

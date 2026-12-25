@@ -14,6 +14,7 @@ import {
 import { ExternalLink, MapPin, MessageCircle, Star } from 'lucide-react';
 import {
   db,
+  getAuthErrorMessage,
   handleFirestoreError,
   OperationType,
   signInWithGoogle,
@@ -49,10 +50,20 @@ export const MyOrdersView: React.FC<MyOrdersViewProps> = ({
   const [loading, setLoading] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [confirmDeclineId, setConfirmDeclineId] = useState<string | null>(null);
+  const [signInError, setSignInError] = useState<string | null>(null);
 
   const [ratingDrafts, setRatingDrafts] = useState<Record<string, number>>({});
   const [commentDrafts, setCommentDrafts] = useState<Record<string, string>>({});
   const [savedRatingId, setSavedRatingId] = useState<string | null>(null);
+
+  const handleSignIn = async () => {
+    setSignInError(null);
+    try {
+      await signInWithGoogle();
+    } catch (err) {
+      setSignInError(getAuthErrorMessage(err, lang));
+    }
+  };
 
   const uid = user?.uid;
 
@@ -163,11 +174,16 @@ export const MyOrdersView: React.FC<MyOrdersViewProps> = ({
           <p className="mt-2 text-sm text-[#516167]">{t.ordersSignInDesc}</p>
           <button
             type="button"
-            onClick={() => void signInWithGoogle()}
+            onClick={() => void handleSignIn()}
             className="mt-6 min-h-[48px] rounded-xl bg-[#0B4F5C] px-6 text-sm font-semibold text-white hover:bg-[#073842] transition-colors"
           >
             {t.signInGoogle}
           </button>
+          {signInError && (
+            <p role="alert" className="mt-3 text-xs font-medium text-[#A62E2E] leading-relaxed">
+              {signInError}
+            </p>
+          )}
         </div>
       ) : loading ? (
         <div className="rounded-3xl bg-white border border-[#DCE4E6] p-8 text-center text-sm text-[#516167]">
