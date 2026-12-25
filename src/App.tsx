@@ -149,6 +149,9 @@ export default function App() {
       const strictAdmin =
         Boolean(nextUser.emailVerified) && nextUser.email === ADMIN_EMAIL;
       setIsAdmin(strictAdmin);
+      if (strictAdmin) {
+        setView('admin');
+      }
 
       try {
         const prefSnap = await getDoc(doc(db, 'users', nextUser.uid));
@@ -167,8 +170,11 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (authReady && view === 'admin' && !isAdmin) {
+    if (!authReady) return;
+    if (!isAdmin && view === 'admin') {
       setView('book');
+    } else if (isAdmin && view !== 'admin') {
+      setView('admin');
     }
   }, [authReady, view, isAdmin]);
 
@@ -295,7 +301,7 @@ export default function App() {
           <div className="mx-auto flex h-12 md:h-16 max-w-6xl items-center justify-between gap-4 md:gap-8 px-4 sm:px-6">
             <button
               type="button"
-              onClick={() => setView('book')}
+              onClick={() => setView(isAdmin ? 'admin' : 'book')}
               className="inline-flex items-center gap-2 font-heading text-lg md:text-xl font-bold tracking-tight text-[#0B4F5C] whitespace-nowrap shrink-0"
             >
               <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-[#0B4F5C] text-white shrink-0">
@@ -305,39 +311,40 @@ export default function App() {
             </button>
 
             <nav className="hidden md:flex items-center gap-7 text-sm font-semibold">
-              <button
-                type="button"
-                onClick={() => setView('book')}
-                className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors ${
-                  view === 'book'
-                    ? 'border-[#0B4F5C] text-[#111C20]'
-                    : 'border-transparent text-[#516167] hover:text-[#111C20]'
-                }`}
-              >
-                {t.navBook}
-              </button>
-              <button
-                type="button"
-                onClick={() => setView('orders')}
-                className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors ${
-                  view === 'orders'
-                    ? 'border-[#0B4F5C] text-[#111C20]'
-                    : 'border-transparent text-[#516167] hover:text-[#111C20]'
-                }`}
-              >
-                {t.navOrders}
-              </button>
+              {!isAdmin && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setView('book')}
+                    className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors ${
+                      view === 'book'
+                        ? 'border-[#0B4F5C] text-[#111C20]'
+                        : 'border-transparent text-[#516167] hover:text-[#111C20]'
+                    }`}
+                  >
+                    {t.navBook}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setView('orders')}
+                    className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors ${
+                      view === 'orders'
+                        ? 'border-[#0B4F5C] text-[#111C20]'
+                        : 'border-transparent text-[#516167] hover:text-[#111C20]'
+                    }`}
+                  >
+                    {t.navOrders}
+                  </button>
+                </>
+              )}
               {isAdmin && (
                 <button
                   type="button"
                   onClick={() => setView('admin')}
-                  className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors ${
-                    view === 'admin'
-                      ? 'border-[#0B4F5C] text-[#111C20]'
-                      : 'border-transparent text-[#516167] hover:text-[#111C20]'
-                  }`}
+                  className="inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 py-1 border-b-2 border-[#0B4F5C] text-[#111C20]"
                 >
-                  {t.navAdmin}
+                  <ShieldCheck className="h-4 w-4 text-[#0B4F5C]" aria-hidden="true" />
+                  <span>{t.navAdmin}</span>
                 </button>
               )}
             </nav>
@@ -398,8 +405,12 @@ export default function App() {
           </div>
         )}
 
-        <main className="mx-auto w-full max-w-6xl flex-1 px-4 sm:px-6 py-5 sm:py-9 pb-24 md:pb-12">
-          {view === 'book' && (
+        <main
+          className={`mx-auto w-full max-w-6xl flex-1 px-4 sm:px-6 py-5 sm:py-9 ${
+            isAdmin ? 'pb-10 md:pb-12' : 'pb-24 md:pb-12'
+          }`}
+        >
+          {view === 'book' && !isAdmin && (
             <div className="space-y-9 sm:space-y-12">
               <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-stretch">
                 <div className="lg:col-span-6 flex flex-col justify-center">
@@ -545,7 +556,7 @@ export default function App() {
             </div>
           )}
 
-          {view === 'orders' && (
+          {view === 'orders' && !isAdmin && (
             <MyOrdersView
               lang={lang}
               user={user}
@@ -579,65 +590,47 @@ export default function App() {
           </div>
         </footer>
 
-        <nav
-          aria-label="Primary"
-          className="fixed bottom-0 left-0 right-0 z-40 md:hidden border-t border-[#DCE4E6] bg-white/95 backdrop-blur-md pb-safe"
-        >
-          <div
-            className={`grid h-[52px] items-center ${
-              isAdmin ? 'grid-cols-3' : 'grid-cols-2'
-            }`}
+        {!isAdmin && (
+          <nav
+            aria-label="Primary"
+            className="fixed bottom-0 left-0 right-0 z-40 md:hidden border-t border-[#DCE4E6] bg-white/95 backdrop-blur-md pb-safe"
           >
-            <button
-              type="button"
-              onClick={() => {
-                setView('book');
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-              }}
-              className={`flex min-h-[44px] flex-col items-center justify-center gap-0.5 transition-colors ${
-                view === 'book' ? 'text-[#0B4F5C]' : 'text-[#516167]'
-              }`}
-            >
-              <CalendarCheck className="h-5 w-5" aria-hidden="true" />
-              <span className="text-[11px] font-semibold leading-none">{t.navBook}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setView('orders');
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-              }}
-              className={`flex min-h-[44px] flex-col items-center justify-center gap-0.5 transition-colors ${
-                view === 'orders' ? 'text-[#0B4F5C]' : 'text-[#516167]'
-              }`}
-            >
-              <ClipboardList className="h-5 w-5" aria-hidden="true" />
-              <span className="text-[11px] font-semibold leading-none">{t.navOrders}</span>
-            </button>
-
-            {isAdmin && (
+            <div className="grid grid-cols-2 h-[52px] items-center">
               <button
                 type="button"
                 onClick={() => {
-                  setView('admin');
+                  setView('book');
                   window.scrollTo({ top: 0, behavior: 'smooth' });
                 }}
                 className={`flex min-h-[44px] flex-col items-center justify-center gap-0.5 transition-colors ${
-                  view === 'admin' ? 'text-[#0B4F5C]' : 'text-[#516167]'
+                  view === 'book' ? 'text-[#0B4F5C]' : 'text-[#516167]'
                 }`}
               >
-                <ShieldCheck className="h-5 w-5" aria-hidden="true" />
-                <span className="text-[11px] font-semibold leading-none">{t.navAdmin}</span>
+                <CalendarCheck className="h-5 w-5" aria-hidden="true" />
+                <span className="text-[11px] font-semibold leading-none">{t.navBook}</span>
               </button>
-            )}
-          </div>
-        </nav>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setView('orders');
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
+                className={`flex min-h-[44px] flex-col items-center justify-center gap-0.5 transition-colors ${
+                  view === 'orders' ? 'text-[#0B4F5C]' : 'text-[#516167]'
+                }`}
+              >
+                <ClipboardList className="h-5 w-5" aria-hidden="true" />
+                <span className="text-[11px] font-semibold leading-none">{t.navOrders}</span>
+              </button>
+            </div>
+          </nav>
+        )}
 
         <OfflineIndicator lang={lang} />
 
         <WelcomeHealthNotice
-          open={showHealthNotice}
+          open={showHealthNotice && authReady && !isAdmin}
           lang={lang}
           onToggleLang={() => void handleToggleLanguage()}
           onDismiss={dismissHealthNotice}

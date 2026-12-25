@@ -248,12 +248,36 @@
         }
       },
       "required": ["email", "createdAt"]
+    },
+    "OrderPhoto": {
+      "title": "Order Cleaning Photo",
+      "description": "Compressed before/after photo uploaded by admin via camera or gallery, stored privately per order.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": ["before", "after"]
+        },
+        "dataUrl": {
+          "type": "string",
+          "maxLength": 350000
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["kind", "dataUrl", "updatedAt"]
     }
   },
   "firestore": {
     "/orders/{orderId}": {
       "schema": { "$ref": "#/entities/Order" },
       "description": "Private customer water tank cleaning orders with optional before/after photo links and customer ratings."
+    },
+    "/orders/{orderId}/photos/{photoKind}": {
+      "schema": { "$ref": "#/entities/OrderPhoto" },
+      "description": "Private compressed before/after cleaning photos uploaded directly from admin camera or gallery."
     },
     "/slotLocks/{lockId}": {
       "schema": { "$ref": "#/entities/SlotLock" },

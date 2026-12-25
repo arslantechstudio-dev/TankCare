@@ -31,12 +31,15 @@ import {
   type SlotLockRecord,
 } from '../../types';
 
+import { AdminOrderPhotoUploader } from '../OrderPhotoPanel';
+
 interface AdminRequestsTabProps {
   lang: Language;
   orders: OrderRecord[];
   loading: boolean;
   slotLocks: Record<string, SlotLockRecord>;
   scheduleSettings: ScheduleSettings;
+  initialFilter?: 'all' | OrderStatus;
 }
 
 const FILTER_OPTIONS: Array<'all' | OrderStatus> = [
@@ -64,11 +67,12 @@ export const AdminRequestsTab: React.FC<AdminRequestsTabProps> = ({
   loading,
   slotLocks,
   scheduleSettings,
+  initialFilter = 'all',
 }) => {
   const t = COPY[lang];
   const todayStr = getKarachiTodayStr();
 
-  const [filter, setFilter] = useState<'all' | OrderStatus>('all');
+  const [filter, setFilter] = useState<'all' | OrderStatus>(initialFilter);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [confirmRejectId, setConfirmRejectId] = useState<string | null>(null);
@@ -83,11 +87,6 @@ export const AdminRequestsTab: React.FC<AdminRequestsTabProps> = ({
   const [rescheduleDate, setRescheduleDate] = useState<string>(todayStr);
   const [rescheduleSlotId, setRescheduleSlotId] = useState<SlotId>('');
   const [rescheduleError, setRescheduleError] = useState<string | null>(null);
-
-  const [beforeDrafts, setBeforeDrafts] = useState<Record<string, string>>({});
-  const [afterDrafts, setAfterDrafts] = useState<Record<string, string>>({});
-  const [photoError, setPhotoError] = useState<Record<string, string>>({});
-  const [photoSavedId, setPhotoSavedId] = useState<string | null>(null);
 
   const filteredOrders = useMemo(
     () => (filter === 'all' ? orders : orders.filter((o) => o.status === filter)),
@@ -246,41 +245,6 @@ export const AdminRequestsTab: React.FC<AdminRequestsTabProps> = ({
     }
   };
 
-  const handleSavePhotos = async (order: OrderRecord) => {
-    const beforeUrl = (beforeDrafts[order.id] ?? order.beforePhotoUrl ?? '')
-      .trim()
-      .slice(0, FIELD_LIMITS.photoUrlMax);
-    const afterUrl = (afterDrafts[order.id] ?? order.afterPhotoUrl ?? '')
-      .trim()
-      .slice(0, FIELD_LIMITS.photoUrlMax);
-
-    if ((beforeUrl && !isSafeHttpUrl(beforeUrl)) || (afterUrl && !isSafeHttpUrl(afterUrl))) {
-      setPhotoError((prev) => ({ ...prev, [order.id]: t.invalidUrlError }));
-      return;
-    }
-
-    setPhotoError((prev) => {
-      const next = { ...prev };
-      delete next[order.id];
-      return next;
-    });
-
-    setBusyId(order.id);
-    try {
-      await updateDoc(doc(db, 'orders', order.id), {
-        beforePhotoUrl: beforeUrl,
-        afterPhotoUrl: afterUrl,
-        updatedAt: serverTimestamp(),
-      });
-      setPhotoSavedId(order.id);
-      window.setTimeout(() => setPhotoSavedId(null), 2500);
-    } catch (error) {
-      handleFirestoreError(error, OperationType.UPDATE, `orders/${order.id}`);
-    } finally {
-      setBusyId(null);
-    }
-  };
-
   const handleDeleteOrder = async (order: OrderRecord) => {
     setBusyId(order.id);
     try {
@@ -351,8 +315,6 @@ export const AdminRequestsTab: React.FC<AdminRequestsTabProps> = ({
             const draftNote = noteDrafts[order.id] ?? order.adminNote ?? '';
             const selectedStatus = statusDrafts[order.id] ?? order.status;
             const waUrl = buildWhatsAppOrderUrl(order, lang, scheduleSettings);
-            const beforeVal = beforeDrafts[order.id] ?? order.beforePhotoUrl ?? '';
-            const afterVal = afterDrafts[order.id] ?? order.afterPhotoUrl ?? '';
 
             return (
               <article
@@ -657,79 +619,9 @@ export const AdminRequestsTab: React.FC<AdminRequestsTabProps> = ({
                     </div>
                   )}
 
-                  {/* Before / After photo links editor */}
+                  {/* Direct Camera / Gallery Cleaning Photos Uploader */}
                   {photoEditorId === order.id && (
-                    <div className="rounded-xl bg-[#F6F8F8] p-3.5 space-y-2.5">
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-semibold text-[#111C20]">
-                          {t.photosHeading}
-                        </span>
-                        {photoSavedId === order.id && (
-                          <span className="text-xs font-semibold text-[#128C4A]">
-                            {t.photosSaved}
-                          </span>
-                        )}
-                      </div>
-                      <input
-                        type="url"
-                        dir="ltr"
-                        maxLength={FIELD_LIMITS.photoUrlMax}
-                        value={beforeVal}
-                        onChange={(e) =>
-                          setBeforeDrafts((prev) => ({ ...prev, [order.id]: e.target.value }))
-                        }
-                        placeholder={`${t.beforePhotoUrlLabel} (${t.photoUrlPlaceholder})`}
-                        className="w-full min-h-[38px] rounded-lg border border-[#DCE4E6] bg-white px-3 text-xs"
-                      />
-                      <input
-                        type="url"
-                        dir="ltr"
-                        maxLength={FIELD_LIMITS.photoUrlMax}
-                        value={afterVal}
-                        onChange={(e) =>
-                          setAfterDrafts((prev) => ({ ...prev, [order.id]: e.target.value }))
-                        }
-                        placeholder={`${t.afterPhotoUrlLabel} (${t.photoUrlPlaceholder})`}
-                        className="w-full min-h-[38px] rounded-lg border border-[#DCE4E6] bg-white px-3 text-xs"
-                      />
-                      {photoError[order.id] && (
-                        <p className="text-xs font-semibold text-[#A62E2E]">
-                          {photoError[order.id]}
-                        </p>
-                      )}
-                      <div className="flex flex-wrap items-center gap-2">
-                        <button
-                          type="button"
-                          disabled={isBusy}
-                          onClick={() => void handleSavePhotos(order)}
-                          className="min-h-[38px] rounded-lg bg-[#0B4F5C] px-3.5 text-xs font-semibold text-white"
-                        >
-                          {t.savePhotos}
-                        </button>
-                        {isSafeHttpUrl(order.beforePhotoUrl) && (
-                          <a
-                            href={order.beforePhotoUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 text-xs font-semibold text-[#0B4F5C] hover:underline"
-                          >
-                            {t.beforePhotoLabel}
-                            <ExternalLink className="h-3 w-3" />
-                          </a>
-                        )}
-                        {isSafeHttpUrl(order.afterPhotoUrl) && (
-                          <a
-                            href={order.afterPhotoUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 text-xs font-semibold text-[#0B4F5C] hover:underline"
-                          >
-                            {t.afterPhotoLabel}
-                            <ExternalLink className="h-3 w-3" />
-                          </a>
-                        )}
-                      </div>
-                    </div>
+                    <AdminOrderPhotoUploader lang={lang} order={order} />
                   )}
 
                   {/* Confirm reject */}

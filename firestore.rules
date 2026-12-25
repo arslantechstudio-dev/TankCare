@@ -214,6 +214,18 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidOrderPhoto(data, photoKind) {
+      return data.keys().hasAll(['kind', 'dataUrl', 'updatedAt'])
+        && data.keys().hasOnly(['kind', 'dataUrl', 'updatedAt'])
+        && photoKind in ['before', 'after']
+        && data.kind == photoKind
+        && data.dataUrl is string
+        && data.dataUrl.size() >= 30
+        && data.dataUrl.size() <= 350000
+        && data.dataUrl.matches('^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$')
+        && data.updatedAt is timestamp;
+    }
+
     // -------------------------------------------------------------------------
     // Health check document for startup testConnection()
     // -------------------------------------------------------------------------
@@ -328,6 +340,22 @@ service cloud.firestore {
         );
 
       allow delete: if isAdmin() && isValidId(orderId);
+
+      // Private before/after photos uploaded directly via admin camera or gallery
+      match /photos/{photoKind} {
+        allow get, list: if isSignedIn() && isValidId(orderId) && photoKind in ['before', 'after'] && (
+          isAdmin()
+          || get(/databases/$(database)/documents/orders/$(orderId)).data.customerUid == request.auth.uid
+        );
+
+        allow create, update: if isAdmin()
+          && isValidId(orderId)
+          && photoKind in ['before', 'after']
+          && isValidOrderPhoto(incoming(), photoKind)
+          && incoming().updatedAt == request.time;
+
+        allow delete: if isAdmin() && isValidId(orderId) && photoKind in ['before', 'after'];
+      }
     }
 
     // -------------------------------------------------------------------------

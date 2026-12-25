@@ -11,7 +11,7 @@ import {
   where,
   writeBatch,
 } from 'firebase/firestore';
-import { ExternalLink, MapPin, MessageCircle, Star } from 'lucide-react';
+import { MapPin, MessageCircle, Star } from 'lucide-react';
 import {
   db,
   getAuthErrorMessage,
@@ -28,6 +28,7 @@ import {
   isSafeHttpUrl,
 } from '../lib/schedule';
 import { FIELD_LIMITS, type Language, type OrderRecord, type ScheduleSettings } from '../types';
+import { CustomerOrderPhotosViewer } from './OrderPhotoPanel';
 import { StatusTimeline } from './StatusTimeline';
 
 interface MyOrdersViewProps {
@@ -209,8 +210,6 @@ export const MyOrdersView: React.FC<MyOrdersViewProps> = ({
             const shortRef = order.id.slice(0, 8).toUpperCase();
             const waUrl = buildWhatsAppOrderUrl(order, lang, scheduleSettings);
             const isBusy = busyId === order.id;
-            const hasBefore = isSafeHttpUrl(order.beforePhotoUrl);
-            const hasAfter = isSafeHttpUrl(order.afterPhotoUrl);
             const currentRating = ratingDrafts[order.id] ?? order.rating ?? 0;
             const currentComment = commentDrafts[order.id] ?? order.ratingComment ?? '';
 
@@ -283,38 +282,8 @@ export const MyOrdersView: React.FC<MyOrdersViewProps> = ({
                     </p>
                   )}
 
-                  {/* Before / After photo links */}
-                  {(hasBefore || hasAfter) && (
-                    <div className="mt-4 border-t border-[#DCE4E6] pt-3">
-                      <p className="text-xs font-semibold text-[#111C20] mb-2">
-                        {t.photosHeading}
-                      </p>
-                      <div className="flex flex-wrap gap-2">
-                        {hasBefore && (
-                          <a
-                            href={order.beforePhotoUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[#DCE4E6] px-3 text-xs font-semibold text-[#0B4F5C] hover:bg-[#E8F2F4] transition-colors"
-                          >
-                            <span>{t.beforePhotoLabel}</span>
-                            <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-                          </a>
-                        )}
-                        {hasAfter && (
-                          <a
-                            href={order.afterPhotoUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[#DCE4E6] px-3 text-xs font-semibold text-[#0B4F5C] hover:bg-[#E8F2F4] transition-colors"
-                          >
-                            <span>{t.afterPhotoLabel}</span>
-                            <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-                          </a>
-                        )}
-                      </div>
-                    </div>
-                  )}
+                  {/* Before / After Cleaning Photos (uploaded via camera/gallery or link) */}
+                  <CustomerOrderPhotosViewer lang={lang} order={order} />
 
                   {/* Customer Rating on completed orders */}
                   {order.status === 'completed' && (
