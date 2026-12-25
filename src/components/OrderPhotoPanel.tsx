@@ -1,9 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  collection,
   deleteDoc,
   doc,
-  getDocs,
+  getDoc,
   serverTimestamp,
   setDoc,
   updateDoc,
@@ -93,17 +92,18 @@ export const AdminOrderPhotoUploader: React.FC<AdminOrderPhotoUploaderProps> = (
     const loadPhotos = async () => {
       setLoading(true);
       try {
-        const snap = await getDocs(collection(db, 'orders', order.id, 'photos'));
+        const [beforeSnap, afterSnap] = await Promise.all([
+          getDoc(doc(db, 'orders', order.id, 'photos', 'before')),
+          getDoc(doc(db, 'orders', order.id, 'photos', 'after')),
+        ]);
         if (!active) return;
         const next: { before?: string; after?: string } = {};
-        snap.forEach((d) => {
-          const data = d.data() as { kind?: string; dataUrl?: string };
-          if (d.id === 'before' && typeof data.dataUrl === 'string') {
-            next.before = data.dataUrl;
-          } else if (d.id === 'after' && typeof data.dataUrl === 'string') {
-            next.after = data.dataUrl;
-          }
-        });
+        if (beforeSnap.exists() && typeof beforeSnap.data().dataUrl === 'string') {
+          next.before = beforeSnap.data().dataUrl as string;
+        }
+        if (afterSnap.exists() && typeof afterSnap.data().dataUrl === 'string') {
+          next.after = afterSnap.data().dataUrl as string;
+        }
         setPhotos(next);
       } catch {
         // Non-blocking initial load
@@ -129,6 +129,10 @@ export const AdminOrderPhotoUploader: React.FC<AdminOrderPhotoUploaderProps> = (
         dataUrl,
         updatedAt: serverTimestamp(),
       });
+      await updateDoc(doc(db, 'orders', order.id), {
+        [kind === 'before' ? 'hasBeforePhoto' : 'hasAfterPhoto']: true,
+        updatedAt: serverTimestamp(),
+      });
       setPhotos((prev) => ({ ...prev, [kind]: dataUrl }));
       setSavedMsg(t.photosSaved);
       window.setTimeout(() => setSavedMsg(null), 2500);
@@ -149,6 +153,10 @@ export const AdminOrderPhotoUploader: React.FC<AdminOrderPhotoUploaderProps> = (
     setUploadingKind(kind);
     try {
       await deleteDoc(doc(db, 'orders', order.id, 'photos', kind));
+      await updateDoc(doc(db, 'orders', order.id), {
+        [kind === 'before' ? 'hasBeforePhoto' : 'hasAfterPhoto']: false,
+        updatedAt: serverTimestamp(),
+      });
       setPhotos((prev) => {
         const next = { ...prev };
         delete next[kind];
@@ -382,20 +390,31 @@ export const CustomerOrderPhotosViewer: React.FC<CustomerOrderPhotosViewerProps>
 
   const hasBeforeUrl = isSafeHttpUrl(order.beforePhotoUrl);
   const hasAfterUrl = isSafeHttpUrl(order.afterPhotoUrl);
-  const shouldAutoCheck = order.status === 'on_the_way' || order.status === 'completed';
+  const updatedMs = order.updatedAt?.toMillis?.() ?? 0;
+  const flaggedPhoto = Boolean(order.hasBeforePhoto || order.hasAfterPhoto);
+  const shouldAutoCheck = order.status !== 'declined';
 
   const loadPhotos = async () => {
     setLoading(true);
     try {
-      const snap = await getDocs(collection(db, 'orders', order.id, 'photos'));
+      const [beforeSnap, afterSnap] = await Promise.all([
+        getDoc(doc(db, 'orders', order.id, 'photos', 'before')),
+        getDoc(doc(db, 'orders', order.id, 'photos', 'after')),
+      ]);
       const next: { before?: string; after?: string } = {};
-      snap.forEach((d) => {
-        const data = d.data() as { dataUrl?: string };
-        if (d.id === 'before' && typeof data.dataUrl === 'string') next.before = data.dataUrl;
-        if (d.id === 'after' && typeof data.dataUrl === 'string') next.after = data.dataUrl;
-      });
+      if (beforeSnap.exists() && typeof beforeSnap.data().dataUrl === 'string') {
+        next.before = beforeSnap.data().dataUrl as string;
+      }
+      if (afterSnap.exists() && typeof afterSnap.data().dataUrl === 'string') {
+        next.after = afterSnap.data().dataUrl as string;
+      }
       setPhotos(next);
-    } catch {
+    } catch (error) {
+      try {
+        handleFirestoreError(error, OperationType.GET, `orders/${order.id}/photos`);
+      } catch {
+        // Non-blocking error report
+      }
       setPhotos({});
     } finally {
       setLoading(false);
@@ -403,14 +422,14 @@ export const CustomerOrderPhotosViewer: React.FC<CustomerOrderPhotosViewerProps>
   };
 
   useEffect(() => {
-    if (shouldAutoCheck) {
+    if (shouldAutoCheck || flaggedPhoto) {
       void loadPhotos();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [order.id, shouldAutoCheck]);
+  }, [order.id, order.hasBeforePhoto, order.hasAfterPhoto, updatedMs, shouldAutoCheck]);
 
   const hasUploaded = Boolean(photos?.before || photos?.after);
-  if (!hasUploaded && !hasBeforeUrl && !hasAfterUrl && !shouldAutoCheck) {
+  if (!hasUploaded && !hasBeforeUrl && !hasAfterUrl && !flaggedPhoto && !loading) {
     return null;
   }
 
@@ -418,13 +437,13 @@ export const CustomerOrderPhotosViewer: React.FC<CustomerOrderPhotosViewerProps>
     <div className="mt-4 border-t border-[#EEF2F3] pt-3 space-y-2.5">
       <div className="flex items-center justify-between gap-2">
         <p className="text-xs font-semibold text-[#111C20]">{t.photosHeading}</p>
-        {!photos && !loading && (
+        {!loading && (
           <button
             type="button"
             onClick={() => void loadPhotos()}
-            className="text-xs font-semibold text-[#0B4F5C] hover:underline"
+            className="text-[11px] font-semibold text-[#0B4F5C] hover:underline"
           >
-            {t.photoLoadBtn}
+            {hasUploaded ? t.photoRefreshBtn : t.photoLoadBtn}
           </button>
         )}
       </div>

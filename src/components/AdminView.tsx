@@ -89,6 +89,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
         blockedDates: scheduleSettings.blockedDates.slice(0, FIELD_LIMITS.maxBlockedDates),
         satThuSlots: scheduleSettings.satThuSlots.slice(0, FIELD_LIMITS.maxSlotsPerGroup),
         fridaySlots: scheduleSettings.fridaySlots.slice(0, FIELD_LIMITS.maxSlotsPerGroup),
+        sectors: (scheduleSettings.sectors ?? []).slice(0, FIELD_LIMITS.maxSectors),
         updatedAt: serverTimestamp(),
       });
     } catch (error) {

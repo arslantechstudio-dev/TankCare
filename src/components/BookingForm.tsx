@@ -36,6 +36,7 @@ import {
   formatSlotLabel,
   getKarachiClockText,
   getKarachiTodayStr,
+  getEffectiveSectors,
   getSlotsForDate,
   getUpcomingDates,
   isDateBlocked,
@@ -44,9 +45,9 @@ import {
   isSlotTooSoon,
 } from '../lib/schedule';
 import {
-  BAHRIA_TOWN_SECTORS,
   FIELD_LIMITS,
   TANK_SIZE_PRESETS,
+  type BookingPrefill,
   type Language,
   type OrderRecord,
   type ScheduleSettings,
@@ -60,6 +61,8 @@ interface BookingFormProps {
   user: User | null;
   slotLocks: Record<string, SlotLockRecord>;
   scheduleSettings: ScheduleSettings;
+  prefill?: BookingPrefill | null;
+  onClearPrefill?: () => void;
   onGoToOrders: () => void;
 }
 
@@ -68,6 +71,8 @@ export const BookingForm: React.FC<BookingFormProps> = ({
   user,
   slotLocks,
   scheduleSettings,
+  prefill,
+  onClearPrefill,
   onGoToOrders,
 }) => {
   const t = COPY[lang];
@@ -82,9 +87,19 @@ export const BookingForm: React.FC<BookingFormProps> = ({
   const todayStr = getKarachiTodayStr(nowMs);
   const karachiClock = getKarachiClockText(nowMs);
 
+  const sectorItems = useMemo(() => getEffectiveSectors(scheduleSettings), [scheduleSettings]);
+  const comingSoonSectors = useMemo(
+    () => sectorItems.filter((item) => item.comingSoon),
+    [sectorItems],
+  );
+  const firstActiveSector = useMemo(
+    () => sectorItems.find((item) => !item.comingSoon)?.name ?? sectorItems[0]?.name ?? 'Sector A',
+    [sectorItems],
+  );
+
   const [customerName, setCustomerName] = useState(user?.displayName ?? '');
   const [phone, setPhone] = useState('');
-  const [sector, setSector] = useState<string>(BAHRIA_TOWN_SECTORS[0]);
+  const [sector, setSector] = useState<string>(firstActiveSector);
   const [block, setBlock] = useState('');
   const [houseAddress, setHouseAddress] = useState('');
   const [mapLocationUrl, setMapLocationUrl] = useState('');
@@ -102,6 +117,27 @@ export const BookingForm: React.FC<BookingFormProps> = ({
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [confirmedOrder, setConfirmedOrder] = useState<OrderRecord | null>(null);
   const [signingIn, setSigningIn] = useState(false);
+  const [prefillActive, setPrefillActive] = useState(false);
+
+  useEffect(() => {
+    if (!prefill) return;
+    setConfirmedOrder(null);
+    setCustomerName(prefill.customerName || user?.displayName || '');
+    setPhone(prefill.phone || '');
+    if (prefill.sector) setSector(prefill.sector);
+    setBlock(prefill.block || '');
+    setHouseAddress(prefill.houseAddress || '');
+    setMapLocationUrl(prefill.mapLocationUrl || '');
+    setTankType(prefill.tankType);
+    if (prefill.tankSize) setTankSize(prefill.tankSize);
+    setTankCount(Math.max(1, Math.min(FIELD_LIMITS.tankCountMax, prefill.tankCount || 1)));
+    setNotes('');
+    setSelectedSlotId(null);
+    setFieldErrors({});
+    setErrorMsg(null);
+    setPrefillActive(true);
+    onClearPrefill?.();
+  }, [prefill, user?.displayName, onClearPrefill]);
 
   const normalizePhone = (raw: string): string => {
     return raw
@@ -130,6 +166,15 @@ export const BookingForm: React.FC<BookingFormProps> = ({
     }
     if (errorMsg) setErrorMsg(null);
   };
+
+  useEffect(() => {
+    const match = sectorItems.find((s) => s.name === sector);
+    if (!match || match.comingSoon) {
+      if (firstActiveSector && sector !== firstActiveSector) {
+        setSector(firstActiveSector);
+      }
+    }
+  }, [sectorItems, sector, firstActiveSector]);
 
   useEffect(() => {
     if (user?.displayName && !customerName) {
@@ -172,12 +217,6 @@ export const BookingForm: React.FC<BookingFormProps> = ({
     .filter(Boolean)
     .join(', ');
   const addressMapSearchUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(addressMapQuery)}`;
-
-  const handleUseAddressMapLink = () => {
-    setMapLocationUrl(addressMapSearchUrl.slice(0, FIELD_LIMITS.mapUrlMax));
-    setGpsNotice({ kind: 'ok', text: t.mapLocationAdded });
-    clearFieldError('mapLocationUrl');
-  };
 
   const handleUseCurrentLocation = () => {
     setGpsNotice(null);
@@ -265,9 +304,13 @@ export const BookingForm: React.FC<BookingFormProps> = ({
           : 'Enter a valid phone number (7–24 digits, e.g. 0300 1234567).';
       badFields.push({ id: 'tc-phone', label: t.fieldPhone });
     }
+    const selectedSectorObj = sectorItems.find((s) => s.name === cleanSector);
     if (cleanSector.length < 1) {
       nextErrors.sector =
         lang === 'ur' ? 'براہ کرم سیکٹر منتخب کریں۔' : 'Please select a Bahria Town sector.';
+      badFields.push({ id: 'tc-sector', label: t.fieldSector });
+    } else if (selectedSectorObj?.comingSoon) {
+      nextErrors.sector = t.sectorComingSoonError;
       badFields.push({ id: 'tc-sector', label: t.fieldSector });
     }
     if (cleanBlock.length < 1) {
@@ -542,6 +585,20 @@ export const BookingForm: React.FC<BookingFormProps> = ({
         </div>
       </div>
 
+      {prefillActive && (
+        <div className="mb-4 flex items-start justify-between gap-3 rounded-2xl border border-[#BFE0E6] bg-[#EBF5F7] px-4 py-3 text-xs font-medium text-[#0B4F5C]">
+          <span>{t.reminderPrefilledBanner}</span>
+          <button
+            type="button"
+            onClick={() => setPrefillActive(false)}
+            aria-label={t.close}
+            className="shrink-0 rounded p-0.5 hover:bg-[#0B4F5C]/10"
+          >
+            <X className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
+      )}
+
       <form
         onSubmit={handleSubmit}
         noValidate
@@ -621,12 +678,18 @@ export const BookingForm: React.FC<BookingFormProps> = ({
                     fieldErrors.sector ? 'border-[#A62E2E]' : 'border-[#DCE4E6]'
                   }`}
                 >
-                  {BAHRIA_TOWN_SECTORS.map((s) => (
-                    <option key={s} value={s}>
-                      {s}
+                  {sectorItems.map((s) => (
+                    <option key={s.name} value={s.name} disabled={Boolean(s.comingSoon)}>
+                      {s.comingSoon ? `${s.name} — ${t.sectorComingSoonBadge}` : s.name}
                     </option>
                   ))}
                 </select>
+                {comingSoonSectors.length > 0 && (
+                  <p className="mt-1.5 text-[11px] text-amber-800 leading-relaxed">
+                    <span className="font-semibold">{t.sectorComingSoonBadge}:</span>{' '}
+                    {comingSoonSectors.map((s) => s.name).join(', ')}
+                  </p>
+                )}
                 {fieldErrors.sector && (
                   <p className="mt-1 text-xs font-medium text-[#A62E2E]">{fieldErrors.sector}</p>
                 )}
@@ -680,8 +743,8 @@ export const BookingForm: React.FC<BookingFormProps> = ({
                 )}
               </div>
 
-              {/* Clean, minimal Google Maps location row */}
-              <div className="sm:col-span-2 pt-1 space-y-2">
+              {/* Google Maps location with prominent Get Current Location button */}
+              <div className="sm:col-span-2 pt-1 space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <label
                     htmlFor="tc-map-url"
@@ -690,44 +753,30 @@ export const BookingForm: React.FC<BookingFormProps> = ({
                     <MapPin className="h-3.5 w-3.5 text-[#0B4F5C] shrink-0" aria-hidden="true" />
                     <span>{t.fieldMapLocation}</span>
                   </label>
-                  <div className="flex items-center gap-3 text-xs font-semibold">
-                    <button
-                      type="button"
-                      disabled={locatingGps}
-                      onClick={handleUseCurrentLocation}
-                      className="inline-flex items-center gap-1 text-[#0B4F5C] hover:text-[#073842] disabled:opacity-50 transition-colors whitespace-nowrap"
-                    >
-                      {locatingGps ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" aria-hidden="true" />
-                      ) : (
-                        <LocateFixed className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                      )}
-                      <span>{locatingGps ? t.locatingGps : 'GPS'}</span>
-                    </button>
-                    <span aria-hidden="true" className="text-[#DCE4E6]">
-                      |
-                    </span>
-                    <button
-                      type="button"
-                      onClick={handleUseAddressMapLink}
-                      className="text-[#516167] hover:text-[#0B4F5C] transition-colors whitespace-nowrap"
-                    >
-                      {t.useAddressLink}
-                    </button>
-                    <span aria-hidden="true" className="text-[#DCE4E6]">
-                      |
-                    </span>
-                    <a
-                      href={addressMapSearchUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-0.5 text-[#516167] hover:text-[#0B4F5C] transition-colors whitespace-nowrap"
-                    >
-                      <span>{lang === 'ur' ? 'میپ کھولیں' : 'Maps'}</span>
-                      <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
-                    </a>
-                  </div>
+                  <a
+                    href={addressMapSearchUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-[#0B4F5C] hover:underline whitespace-nowrap"
+                  >
+                    <span>{t.pickOnMaps}</span>
+                    <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
+                  </a>
                 </div>
+
+                <button
+                  type="button"
+                  disabled={locatingGps}
+                  onClick={handleUseCurrentLocation}
+                  className="flex w-full min-h-[46px] items-center justify-center gap-2 rounded-xl bg-[#0B4F5C] px-4 text-sm font-semibold text-white shadow-xs hover:bg-[#073842] disabled:opacity-60 transition-colors"
+                >
+                  {locatingGps ? (
+                    <Loader2 className="h-4 w-4 animate-spin shrink-0" aria-hidden="true" />
+                  ) : (
+                    <LocateFixed className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  )}
+                  <span>{locatingGps ? t.locatingGps : t.useCurrentLocation}</span>
+                </button>
 
                 <div className="relative flex items-center">
                   <input

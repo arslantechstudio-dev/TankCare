@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { deleteDoc, doc, serverTimestamp, setDoc } from 'firebase/firestore';
-import { Plus, RotateCcw, Trash2 } from 'lucide-react';
+import { Clock, MapPin, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import { db, handleFirestoreError, OperationType } from '../../lib/firebase';
 import { COPY } from '../../lib/i18n';
 import {
@@ -9,7 +9,9 @@ import {
   buildSlotLabels,
   DEFAULT_FRIDAY_SLOTS,
   DEFAULT_SAT_THU_SLOTS,
+  DEFAULT_SECTORS,
   formatDisplayDate,
+  getEffectiveSectors,
   getKarachiTodayStr,
   getSlotsForDate,
 } from '../../lib/schedule';
@@ -17,6 +19,7 @@ import {
   FIELD_LIMITS,
   type Language,
   type ScheduleSettings,
+  type SectorItem,
   type SlotLockRecord,
   type TimeSlotDef,
 } from '../../types';
@@ -81,7 +84,23 @@ export const AdminScheduleTab: React.FC<AdminScheduleTabProps> = ({
     [slotDate, scheduleSettings],
   );
 
+  // Edit service sectors & coming soon
+  const sectors = useMemo(() => getEffectiveSectors(scheduleSettings), [scheduleSettings]);
+  const [newSectorName, setNewSectorName] = useState('');
+  const [newSectorComingSoon, setNewSectorComingSoon] = useState(false);
+  const [sectorBusy, setSectorBusy] = useState(false);
+  const [sectorError, setSectorError] = useState<string | null>(null);
+  const [sectorSaved, setSectorSaved] = useState(false);
+
   const persistSettings = async (next: Partial<ScheduleSettings>) => {
+    const cleanSectors = (next.sectors ?? sectors)
+      .slice(0, FIELD_LIMITS.maxSectors)
+      .map((s) => ({
+        name: s.name.trim().slice(0, FIELD_LIMITS.sectorMax),
+        comingSoon: Boolean(s.comingSoon),
+      }))
+      .filter((s) => s.name.length > 0);
+
     const payload = {
       notAvailableTodayDate:
         next.notAvailableTodayDate ?? scheduleSettings.notAvailableTodayDate ?? '',
@@ -97,9 +116,85 @@ export const AdminScheduleTab: React.FC<AdminScheduleTabProps> = ({
         0,
         FIELD_LIMITS.maxSlotsPerGroup,
       ),
+      sectors: cleanSectors,
       updatedAt: serverTimestamp(),
     };
     await setDoc(doc(db, 'settings', 'schedule'), payload);
+  };
+
+  const flashSectorSaved = () => {
+    setSectorSaved(true);
+    window.setTimeout(() => setSectorSaved(false), 2200);
+  };
+
+  const handleAddSector = async () => {
+    const clean = newSectorName.trim().slice(0, FIELD_LIMITS.sectorMax);
+    if (!clean) return;
+    setSectorError(null);
+    if (sectors.some((s) => s.name.toLowerCase() === clean.toLowerCase())) {
+      setSectorError(t.sectorDuplicateError);
+      return;
+    }
+    if (sectors.length >= FIELD_LIMITS.maxSectors) return;
+    setSectorBusy(true);
+    try {
+      const next: SectorItem[] = [
+        ...sectors,
+        { name: clean, comingSoon: newSectorComingSoon },
+      ];
+      await persistSettings({ sectors: next });
+      setNewSectorName('');
+      setNewSectorComingSoon(false);
+      flashSectorSaved();
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, 'settings/schedule');
+    } finally {
+      setSectorBusy(false);
+    }
+  };
+
+  const handleToggleSectorComingSoon = async (sectorName: string) => {
+    setSectorBusy(true);
+    setSectorError(null);
+    try {
+      const next = sectors.map((s) =>
+        s.name === sectorName ? { ...s, comingSoon: !s.comingSoon } : s,
+      );
+      await persistSettings({ sectors: next });
+      flashSectorSaved();
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, 'settings/schedule');
+    } finally {
+      setSectorBusy(false);
+    }
+  };
+
+  const handleRemoveSector = async (sectorName: string) => {
+    if (sectors.length <= 1) return;
+    setSectorBusy(true);
+    setSectorError(null);
+    try {
+      const next = sectors.filter((s) => s.name !== sectorName);
+      await persistSettings({ sectors: next });
+      flashSectorSaved();
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, 'settings/schedule');
+    } finally {
+      setSectorBusy(false);
+    }
+  };
+
+  const handleResetDefaultSectors = async () => {
+    setSectorBusy(true);
+    setSectorError(null);
+    try {
+      await persistSettings({ sectors: DEFAULT_SECTORS });
+      flashSectorSaved();
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, 'settings/schedule');
+    } finally {
+      setSectorBusy(false);
+    }
   };
 
   const handleToggleSlotBlock = async (slotId: string, existing?: SlotLockRecord) => {
@@ -328,7 +423,135 @@ export const AdminScheduleTab: React.FC<AdminScheduleTabProps> = ({
   );
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+    <div className="space-y-6">
+      {/* Full-width Service Sectors & Coming Soon Manager */}
+      <div className="rounded-3xl bg-white border border-[#DCE4E6] p-5 sm:p-6 space-y-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex items-start gap-2.5">
+            <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#E8F2F4] text-[#0B4F5C]">
+              <MapPin className="h-4 w-4" aria-hidden="true" />
+            </span>
+            <div>
+              <h2 className="font-heading text-lg font-bold text-[#111C20]">{t.sectorsTitle}</h2>
+              <p className="mt-0.5 text-xs text-[#516167]">{t.sectorsDesc}</p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            {sectorSaved && (
+              <span className="text-xs font-semibold text-[#128C4A]">{t.sectorSaved}</span>
+            )}
+            <button
+              type="button"
+              disabled={sectorBusy}
+              onClick={() => void handleResetDefaultSectors()}
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#DCE4E6] px-3 text-xs font-semibold text-[#516167] hover:text-[#111C20] disabled:opacity-50"
+            >
+              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{t.sectorResetBtn}</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
+          <input
+            type="text"
+            maxLength={FIELD_LIMITS.sectorMax}
+            value={newSectorName}
+            onChange={(e) => {
+              setNewSectorName(e.target.value);
+              if (sectorError) setSectorError(null);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                void handleAddSector();
+              }
+            }}
+            placeholder={t.sectorPlaceholder}
+            className="min-h-[42px] flex-1 rounded-xl border border-[#DCE4E6] bg-[#F6F8F8]/60 px-3.5 text-sm text-[#111C20] focus:border-[#0B4F5C] focus:bg-white focus:outline-none"
+          />
+          <label className="inline-flex min-h-[42px] items-center gap-2 rounded-xl border border-[#DCE4E6] bg-[#F6F8F8]/60 px-3.5 text-xs font-semibold text-[#111C20] cursor-pointer select-none whitespace-nowrap">
+            <input
+              type="checkbox"
+              checked={newSectorComingSoon}
+              onChange={(e) => setNewSectorComingSoon(e.target.checked)}
+              className="h-4 w-4 accent-[#0B4F5C]"
+            />
+            <span>{t.sectorComingSoonToggle}</span>
+          </label>
+          <button
+            type="button"
+            disabled={
+              sectorBusy ||
+              !newSectorName.trim() ||
+              sectors.length >= FIELD_LIMITS.maxSectors
+            }
+            onClick={() => void handleAddSector()}
+            className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl bg-[#0B4F5C] px-4 text-xs font-semibold text-white hover:bg-[#073842] disabled:opacity-50 whitespace-nowrap"
+          >
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            <span>{t.sectorAddBtn}</span>
+          </button>
+        </div>
+
+        {sectorError && (
+          <p className="text-xs font-semibold text-[#A62E2E]">{sectorError}</p>
+        )}
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+          {sectors.map((item) => {
+            const isSoon = Boolean(item.comingSoon);
+            return (
+              <div
+                key={item.name}
+                className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-xs ${
+                  isSoon
+                    ? 'border-amber-200 bg-amber-50/60'
+                    : 'border-[#DCE4E6] bg-[#F6F8F8]/40'
+                }`}
+              >
+                <div className="min-w-0">
+                  <p className="font-semibold text-[#111C20] truncate">{item.name}</p>
+                  <span
+                    className={`mt-0.5 inline-flex items-center gap-1 text-[10px] font-bold ${
+                      isSoon ? 'text-amber-700' : 'text-[#128C4A]'
+                    }`}
+                  >
+                    {isSoon && <Clock className="h-3 w-3" aria-hidden="true" />}
+                    <span>{isSoon ? t.sectorComingSoonBadge : t.sectorActiveBadge}</span>
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    disabled={sectorBusy}
+                    onClick={() => void handleToggleSectorComingSoon(item.name)}
+                    className={`min-h-[30px] rounded-lg px-2 text-[10px] font-semibold transition-colors whitespace-nowrap disabled:opacity-50 ${
+                      isSoon
+                        ? 'bg-[#0B4F5C] text-white hover:bg-[#073842]'
+                        : 'border border-amber-300 bg-white text-amber-800 hover:bg-amber-50'
+                    }`}
+                  >
+                    {isSoon ? t.sectorMarkActive : t.sectorMarkComingSoon}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={sectorBusy || sectors.length <= 1}
+                    onClick={() => void handleRemoveSector(item.name)}
+                    aria-label={t.removeSlotBtn}
+                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[#A62E2E] hover:bg-white transition-colors disabled:opacity-35"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
       {/* Left: Block full dates & individual slots */}
       <div className="lg:col-span-5 space-y-6">
         <div className="rounded-3xl bg-white border border-[#DCE4E6] p-5 sm:p-6 space-y-4">
@@ -497,6 +720,7 @@ export const AdminScheduleTab: React.FC<AdminScheduleTabProps> = ({
           )}
         </div>
       </div>
+    </div>
     </div>
   );
 };

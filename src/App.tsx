@@ -12,11 +12,13 @@ import {
   where,
 } from 'firebase/firestore';
 import {
+  BellRing,
   CalendarCheck,
   ClipboardList,
   Droplets,
   Globe,
   LogOut,
+  RotateCcw,
   ShieldCheck,
   X,
 } from 'lucide-react';
@@ -37,14 +39,23 @@ import {
   testConnection,
 } from './lib/firebase';
 import { COPY } from './lib/i18n';
-import { DEFAULT_SCHEDULE_SETTINGS } from './lib/schedule';
+import {
+  buildCleaningReminderSummary,
+  DEFAULT_SCHEDULE_SETTINGS,
+  DEFAULT_SECTORS,
+  formatDisplayDate,
+} from './lib/schedule';
 import {
   ADMIN_EMAIL,
   HERO_IMAGE_PATH,
   OVERHEAD_IMAGE_PATH,
   UNDERGROUND_IMAGE_PATH,
+  type BookingPrefill,
   type Language,
+  type OrderRecord,
+  type ReminderIntervalMonths,
   type ScheduleSettings,
+  type SectorItem,
   type SlotLockRecord,
 } from './types';
 
@@ -102,6 +113,11 @@ export default function App() {
   const [scheduleSettings, setScheduleSettings] = useState<ScheduleSettings>(
     DEFAULT_SCHEDULE_SETTINGS,
   );
+  const [reminderMonths, setReminderMonths] = useState<ReminderIntervalMonths | undefined>(
+    undefined,
+  );
+  const [customerOrders, setCustomerOrders] = useState<OrderRecord[]>([]);
+  const [bookingPrefill, setBookingPrefill] = useState<BookingPrefill | null>(null);
   const [showHealthNotice, setShowHealthNotice] = useState<boolean>(() => {
     try {
       return window.sessionStorage.getItem(HEALTH_NOTICE_SESSION_KEY) !== '1';
@@ -140,6 +156,8 @@ export default function App() {
 
       if (!nextUser) {
         setIsAdmin(false);
+        setReminderMonths(undefined);
+        setCustomerOrders([]);
         return;
       }
 
@@ -156,9 +174,12 @@ export default function App() {
       try {
         const prefSnap = await getDoc(doc(db, 'users', nextUser.uid));
         if (prefSnap.exists()) {
-          const prefLang = prefSnap.data().preferredLang;
-          if (prefLang === 'en' || prefLang === 'ur') {
-            setLang(prefLang);
+          const data = prefSnap.data();
+          if (data.preferredLang === 'en' || data.preferredLang === 'ur') {
+            setLang(data.preferredLang);
+          }
+          if (data.reminderMonths === 3 || data.reminderMonths === 6) {
+            setReminderMonths(data.reminderMonths);
           }
         }
       } catch {
@@ -168,6 +189,34 @@ export default function App() {
 
     return unsubscribe;
   }, []);
+
+  // Load non-admin customer's own orders for home-screen cleaning reminder banner
+  const currentUid = user?.uid;
+  useEffect(() => {
+    if (!authReady || !currentUid || isAdmin) {
+      setCustomerOrders([]);
+      return;
+    }
+    const q = query(
+      collection(db, 'orders'),
+      where('customerUid', '==', currentUid),
+      limit(30),
+    );
+    const unsubscribe = onSnapshot(
+      q,
+      (snapshot) => {
+        const next: OrderRecord[] = snapshot.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<OrderRecord, 'id'>),
+        }));
+        setCustomerOrders(next);
+      },
+      () => {
+        // Non-blocking reminder summary listener
+      },
+    );
+    return unsubscribe;
+  }, [authReady, currentUid, isAdmin]);
 
   useEffect(() => {
     if (!authReady) return;
@@ -226,6 +275,21 @@ export default function App() {
             Array.isArray(data.fridaySlots) && data.fridaySlots.length > 0
               ? data.fridaySlots
               : DEFAULT_SCHEDULE_SETTINGS.fridaySlots,
+          sectors:
+            Array.isArray(data.sectors) && data.sectors.length > 0
+              ? (data.sectors
+                  .filter(
+                    (s): s is SectorItem =>
+                      Boolean(s) &&
+                      typeof s === 'object' &&
+                      typeof (s as SectorItem).name === 'string' &&
+                      (s as SectorItem).name.trim().length > 0,
+                  )
+                  .map((s) => ({
+                    name: s.name.trim().slice(0, 80),
+                    comingSoon: Boolean(s.comingSoon),
+                  })))
+              : DEFAULT_SECTORS,
           updatedAt: data.updatedAt ?? null,
         });
       },
@@ -237,37 +301,57 @@ export default function App() {
     return unsubscribe;
   }, []);
 
+  const syncUserPref = async (
+    nextLang: Language,
+    nextReminder?: ReminderIntervalMonths,
+  ) => {
+    if (!user || !user.emailVerified) return;
+    const ref = doc(db, 'users', user.uid);
+    const existing = await getDoc(ref);
+    const safeName = (user.displayName || 'Customer').slice(0, 100);
+    const resolvedReminder =
+      nextReminder ??
+      (existing.exists() &&
+      (existing.data().reminderMonths === 3 || existing.data().reminderMonths === 6)
+        ? (existing.data().reminderMonths as ReminderIntervalMonths)
+        : undefined);
+    const payload: Record<string, unknown> = {
+      displayName: safeName,
+      preferredLang: nextLang,
+      createdAt: existing.exists() ? existing.data().createdAt : serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+    if (resolvedReminder === 3 || resolvedReminder === 6) {
+      payload.reminderMonths = resolvedReminder;
+    }
+    await setDoc(ref, payload, { merge: false });
+  };
+
   const handleToggleLanguage = async () => {
     const nextLang: Language = lang === 'en' ? 'ur' : 'en';
     setLang(nextLang);
-    if (user && user.emailVerified) {
-      const ref = doc(db, 'users', user.uid);
-      try {
-        const existing = await getDoc(ref);
-        const safeName = (user.displayName || 'Customer').slice(0, 100);
-        if (existing.exists()) {
-          await setDoc(
-            ref,
-            {
-              displayName: safeName,
-              preferredLang: nextLang,
-              createdAt: existing.data().createdAt,
-              updatedAt: serverTimestamp(),
-            },
-            { merge: false },
-          );
-        } else {
-          await setDoc(ref, {
-            displayName: safeName,
-            preferredLang: nextLang,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
-        }
-      } catch {
-        // Ignore preference sync errors
-      }
+    try {
+      await syncUserPref(nextLang, reminderMonths);
+    } catch {
+      // Ignore preference sync errors
     }
+  };
+
+  const handleUpdateReminderMonths = async (months: ReminderIntervalMonths) => {
+    setReminderMonths(months);
+    try {
+      await syncUserPref(lang, months);
+    } catch {
+      // Keep local choice even if offline
+    }
+  };
+
+  const handleBookAgain = (prefill: BookingPrefill) => {
+    setBookingPrefill(prefill);
+    setView('book');
+    window.setTimeout(() => {
+      document.getElementById('booking-form')?.scrollIntoView({ behavior: 'smooth' });
+    }, 60);
   };
 
   const handleHeaderSignIn = async () => {
@@ -286,6 +370,9 @@ export default function App() {
     }, 50);
   };
 
+  const homeReminder = !isAdmin
+    ? buildCleaningReminderSummary(customerOrders, reminderMonths)
+    : null;
   const userInitial = (user?.displayName || user?.email || 'U').charAt(0).toUpperCase();
   const satThuSummary = scheduleSettings.satThuSlots
     .map((s) => (lang === 'ur' ? s.labelUr : s.labelEn))
@@ -412,6 +499,84 @@ export default function App() {
         >
           {view === 'book' && !isAdmin && (
             <div className="space-y-9 sm:space-y-12">
+              {homeReminder && (
+                <div
+                  className={`rounded-2xl border p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                    homeReminder.status === 'overdue'
+                      ? 'border-[#F5C6C6] bg-[#FDF2F2]'
+                      : homeReminder.status === 'due_soon'
+                        ? 'border-amber-200 bg-amber-50'
+                        : 'border-[#BFE0E6] bg-[#EBF5F7]'
+                  }`}
+                >
+                  <div className="flex items-start gap-3">
+                    <span
+                      className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
+                        homeReminder.status === 'overdue'
+                          ? 'bg-[#A62E2E] text-white'
+                          : homeReminder.status === 'due_soon'
+                            ? 'bg-amber-500 text-white'
+                            : 'bg-[#0B4F5C] text-white'
+                      }`}
+                    >
+                      <BellRing className="h-4 w-4" aria-hidden="true" />
+                    </span>
+                    <div className="text-xs leading-relaxed">
+                      <p className="font-bold text-[#111C20]">
+                        {t.reminderAlertBadge}:{' '}
+                        {homeReminder.status === 'overdue'
+                          ? `${t.reminderOverduePrefix} ${Math.abs(homeReminder.daysRemaining)} ${t.reminderDaysUnit}`
+                          : homeReminder.daysRemaining === 0
+                            ? t.reminderDueToday
+                            : `${t.reminderDueInPrefix} ${homeReminder.daysRemaining} ${t.reminderDaysUnit}`}
+                      </p>
+                      <p className="text-[#516167] tabular-nums">
+                        {t.reminderLastCleaned}:{' '}
+                        <strong className="text-[#111C20]">
+                          {formatDisplayDate(homeReminder.lastCleanedDate, lang)}
+                        </strong>{' '}
+                        · {t.reminderNextDue}:{' '}
+                        <strong className="text-[#0B4F5C]">
+                          {formatDisplayDate(homeReminder.nextDueDate, lang)}
+                        </strong>
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setView('orders');
+                        window.scrollTo({ top: 0, behavior: 'smooth' });
+                      }}
+                      className="min-h-[38px] rounded-xl border border-[#DCE4E6] bg-white px-3 text-xs font-semibold text-[#111C20] hover:bg-[#F6F8F8]"
+                    >
+                      {t.reminderBannerViewHistory}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleBookAgain({
+                          customerName: homeReminder.lastOrder.customerName,
+                          phone: homeReminder.lastOrder.phone,
+                          sector: homeReminder.lastOrder.sector,
+                          block: homeReminder.lastOrder.block,
+                          houseAddress: homeReminder.lastOrder.houseAddress,
+                          mapLocationUrl: homeReminder.lastOrder.mapLocationUrl,
+                          tankType: homeReminder.lastOrder.tankType,
+                          tankSize: homeReminder.lastOrder.tankSize,
+                          tankCount: homeReminder.lastOrder.tankCount,
+                        })
+                      }
+                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-[#0B4F5C] px-3.5 text-xs font-semibold text-white hover:bg-[#073842]"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>{t.reminderBannerBookNow}</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+
               <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-stretch">
                 <div className="lg:col-span-6 flex flex-col justify-center">
                   <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0B4F5C]">
@@ -548,6 +713,8 @@ export default function App() {
                 user={user}
                 slotLocks={slotLocks}
                 scheduleSettings={scheduleSettings}
+                prefill={bookingPrefill}
+                onClearPrefill={() => setBookingPrefill(null)}
                 onGoToOrders={() => {
                   setView('orders');
                   window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -562,6 +729,9 @@ export default function App() {
               user={user}
               authReady={authReady}
               scheduleSettings={scheduleSettings}
+              reminderMonths={reminderMonths}
+              onUpdateReminderMonths={handleUpdateReminderMonths}
+              onBookAgain={handleBookAgain}
               onStartBooking={scrollToBooking}
             />
           )}

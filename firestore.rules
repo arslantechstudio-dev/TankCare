@@ -110,6 +110,9 @@ service cloud.firestore {
           'adminNote',
           'beforePhotoUrl',
           'afterPhotoUrl',
+          'hasBeforePhoto',
+          'hasAfterPhoto',
+          'reminderMonths',
           'rating',
           'ratingComment',
           'preferredLang',
@@ -136,6 +139,9 @@ service cloud.firestore {
         && data.adminNote is string && data.adminNote.size() <= 400
         && (!('beforePhotoUrl' in data) || isValidOptionalUrl(data.beforePhotoUrl))
         && (!('afterPhotoUrl' in data) || isValidOptionalUrl(data.afterPhotoUrl))
+        && (!('hasBeforePhoto' in data) || data.hasBeforePhoto is bool)
+        && (!('hasAfterPhoto' in data) || data.hasAfterPhoto is bool)
+        && (!('reminderMonths' in data) || data.reminderMonths in [3, 6])
         && (!('rating' in data) || data.rating == null || (data.rating is int && data.rating >= 1 && data.rating <= 5))
         && (!('ratingComment' in data) || (data.ratingComment is string && data.ratingComment.size() <= 300))
         && data.preferredLang in ['en', 'ur']
@@ -168,6 +174,7 @@ service cloud.firestore {
           'blockedDates',
           'satThuSlots',
           'fridaySlots',
+          'sectors',
           'updatedAt'
         ])
         && data.notAvailableTodayDate is string
@@ -195,14 +202,28 @@ service cloud.firestore {
           && data.fridaySlots[0].labelEn is string && data.fridaySlots[0].labelEn.size() <= 60
           && data.fridaySlots[0].labelUr is string && data.fridaySlots[0].labelUr.size() <= 60
         ))
+        && (!('sectors' in data) || (
+          data.sectors is list
+          && data.sectors.size() <= 50
+          && (data.sectors.size() == 0 || (
+            data.sectors[0] is map
+            && data.sectors[0].keys().hasAll(['name'])
+            && data.sectors[0].keys().hasOnly(['name', 'comingSoon'])
+            && data.sectors[0].name is string
+            && data.sectors[0].name.size() >= 1
+            && data.sectors[0].name.size() <= 80
+            && (!('comingSoon' in data.sectors[0]) || data.sectors[0].comingSoon is bool)
+          ))
+        ))
         && data.updatedAt is timestamp;
     }
 
     function isValidUserPreference(data) {
       return data.keys().hasAll(['displayName', 'preferredLang', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['displayName', 'preferredLang', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['displayName', 'preferredLang', 'reminderMonths', 'createdAt', 'updatedAt'])
         && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100
         && data.preferredLang in ['en', 'ur']
+        && (!('reminderMonths' in data) || data.reminderMonths in [3, 6])
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -270,6 +291,9 @@ service cloud.firestore {
         && incoming().adminNote == ''
         && (!('beforePhotoUrl' in incoming()) || incoming().beforePhotoUrl == '')
         && (!('afterPhotoUrl' in incoming()) || incoming().afterPhotoUrl == '')
+        && (!('hasBeforePhoto' in incoming()) || incoming().hasBeforePhoto == false)
+        && (!('hasAfterPhoto' in incoming()) || incoming().hasAfterPhoto == false)
+        && (!('reminderMonths' in incoming()) || incoming().reminderMonths in [3, 6])
         && (!('rating' in incoming()) || incoming().rating == null)
         && (!('ratingComment' in incoming()) || incoming().ratingComment == '')
         && incoming().createdAt == request.time
@@ -296,6 +320,9 @@ service cloud.firestore {
               'adminNote',
               'beforePhotoUrl',
               'afterPhotoUrl',
+              'hasBeforePhoto',
+              'hasAfterPhoto',
+              'reminderMonths',
               'date',
               'slotId',
               'lockId',
@@ -343,7 +370,12 @@ service cloud.firestore {
 
       // Private before/after photos uploaded directly via admin camera or gallery
       match /photos/{photoKind} {
-        allow get, list: if isSignedIn() && isValidId(orderId) && photoKind in ['before', 'after'] && (
+        allow get: if isSignedIn() && isValidId(orderId) && photoKind in ['before', 'after'] && (
+          isAdmin()
+          || get(/databases/$(database)/documents/orders/$(orderId)).data.customerUid == request.auth.uid
+        );
+
+        allow list: if isSignedIn() && isValidId(orderId) && (
           isAdmin()
           || get(/databases/$(database)/documents/orders/$(orderId)).data.customerUid == request.auth.uid
         );
@@ -424,7 +456,7 @@ service cloud.firestore {
         && isValidUserPreference(incoming())
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'preferredLang', 'updatedAt']);
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'preferredLang', 'reminderMonths', 'updatedAt']);
 
       allow delete: if isOwner(userId) || isAdmin();
     }

@@ -95,6 +95,15 @@
           "type": "string",
           "maxLength": 500
         },
+        "hasBeforePhoto": {
+          "type": "boolean"
+        },
+        "hasAfterPhoto": {
+          "type": "boolean"
+        },
+        "reminderMonths": {
+          "type": "integer"
+        },
         "rating": {
           "type": "integer"
         },
@@ -195,6 +204,9 @@
         "fridaySlots": {
           "type": "array"
         },
+        "sectors": {
+          "type": "array"
+        },
         "updatedAt": {
           "type": "string",
           "format": "date-time"
@@ -220,6 +232,9 @@
         "preferredLang": {
           "type": "string",
           "enum": ["en", "ur"]
+        },
+        "reminderMonths": {
+          "type": "integer"
         },
         "createdAt": {
           "type": "string",

@@ -11,7 +11,15 @@ import {
   where,
   writeBatch,
 } from 'firebase/firestore';
-import { MapPin, MessageCircle, Star } from 'lucide-react';
+import {
+  BellRing,
+  CalendarPlus,
+  History,
+  MapPin,
+  MessageCircle,
+  RotateCcw,
+  Star,
+} from 'lucide-react';
 import {
   db,
   getAuthErrorMessage,
@@ -21,13 +29,22 @@ import {
 } from '../lib/firebase';
 import { COPY, STATUS_LABELS, TANK_TYPE_LABELS } from '../lib/i18n';
 import {
+  buildCleaningReminderSummary,
   buildWhatsAppOrderUrl,
+  downloadReminderIcs,
   formatCurrencyPKR,
   formatDisplayDate,
   formatSlotLabel,
   isSafeHttpUrl,
 } from '../lib/schedule';
-import { FIELD_LIMITS, type Language, type OrderRecord, type ScheduleSettings } from '../types';
+import {
+  FIELD_LIMITS,
+  type BookingPrefill,
+  type Language,
+  type OrderRecord,
+  type ReminderIntervalMonths,
+  type ScheduleSettings,
+} from '../types';
 import { CustomerOrderPhotosViewer } from './OrderPhotoPanel';
 import { StatusTimeline } from './StatusTimeline';
 
@@ -36,6 +53,9 @@ interface MyOrdersViewProps {
   user: User | null;
   authReady: boolean;
   scheduleSettings: ScheduleSettings;
+  reminderMonths?: ReminderIntervalMonths;
+  onUpdateReminderMonths: (months: ReminderIntervalMonths) => Promise<void>;
+  onBookAgain: (prefill: BookingPrefill) => void;
   onStartBooking: () => void;
 }
 
@@ -44,6 +64,9 @@ export const MyOrdersView: React.FC<MyOrdersViewProps> = ({
   user,
   authReady,
   scheduleSettings,
+  reminderMonths,
+  onUpdateReminderMonths,
+  onBookAgain,
   onStartBooking,
 }) => {
   const t = COPY[lang];
@@ -52,10 +75,40 @@ export const MyOrdersView: React.FC<MyOrdersViewProps> = ({
   const [busyId, setBusyId] = useState<string | null>(null);
   const [confirmDeclineId, setConfirmDeclineId] = useState<string | null>(null);
   const [signInError, setSignInError] = useState<string | null>(null);
+  const [savingReminder, setSavingReminder] = useState(false);
+  const [reminderSaved, setReminderSaved] = useState(false);
 
   const [ratingDrafts, setRatingDrafts] = useState<Record<string, number>>({});
   const [commentDrafts, setCommentDrafts] = useState<Record<string, string>>({});
   const [savedRatingId, setSavedRatingId] = useState<string | null>(null);
+
+  const reminder = buildCleaningReminderSummary(orders, reminderMonths);
+
+  const handleChangeReminderMonths = async (months: ReminderIntervalMonths) => {
+    setSavingReminder(true);
+    setReminderSaved(false);
+    try {
+      await onUpdateReminderMonths(months);
+      setReminderSaved(true);
+      window.setTimeout(() => setReminderSaved(false), 2200);
+    } finally {
+      setSavingReminder(false);
+    }
+  };
+
+  const triggerBookAgain = (sourceOrder: OrderRecord) => {
+    onBookAgain({
+      customerName: sourceOrder.customerName,
+      phone: sourceOrder.phone,
+      sector: sourceOrder.sector,
+      block: sourceOrder.block,
+      houseAddress: sourceOrder.houseAddress,
+      mapLocationUrl: sourceOrder.mapLocationUrl,
+      tankType: sourceOrder.tankType,
+      tankSize: sourceOrder.tankSize,
+      tankCount: sourceOrder.tankCount,
+    });
+  };
 
   const handleSignIn = async () => {
     setSignInError(null);
@@ -205,7 +258,177 @@ export const MyOrdersView: React.FC<MyOrdersViewProps> = ({
           </button>
         </div>
       ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <div className="space-y-6">
+          {reminder && (
+            <div
+              className={`rounded-3xl border p-5 sm:p-6 shadow-[0_4px_20px_-8px_rgba(11,79,92,0.12)] ${
+                reminder.status === 'overdue'
+                  ? 'border-[#F5C6C6] bg-gradient-to-br from-[#FDF2F2] to-white'
+                  : reminder.status === 'due_soon'
+                    ? 'border-amber-200 bg-gradient-to-br from-amber-50/80 to-white'
+                    : 'border-[#BFE0E6] bg-gradient-to-br from-[#EBF5F7] to-white'
+              }`}
+            >
+              <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+                <div className="flex items-start gap-3">
+                  <div
+                    className={`inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl ${
+                      reminder.status === 'overdue'
+                        ? 'bg-[#A62E2E] text-white'
+                        : reminder.status === 'due_soon'
+                          ? 'bg-amber-500 text-white'
+                          : 'bg-[#0B4F5C] text-white'
+                    }`}
+                  >
+                    <BellRing className="h-5 w-5" aria-hidden="true" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h2 className="font-heading text-base sm:text-lg font-bold text-[#111C20]">
+                        {t.reminderCardTitle}
+                      </h2>
+                      <span
+                        className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                          reminder.status === 'overdue'
+                            ? 'bg-[#A62E2E] text-white'
+                            : reminder.status === 'due_soon'
+                              ? 'bg-amber-500 text-white'
+                              : 'bg-[#128C4A]/15 text-[#0E703B]'
+                        }`}
+                      >
+                        {reminder.status === 'overdue'
+                          ? `${t.reminderOverduePrefix} ${Math.abs(reminder.daysRemaining)} ${t.reminderDaysUnit}`
+                          : reminder.daysRemaining === 0
+                            ? t.reminderDueToday
+                            : `${t.reminderDueInPrefix} ${reminder.daysRemaining} ${t.reminderDaysUnit}`}
+                      </span>
+                    </div>
+
+                    <div className="mt-3 grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs">
+                      <div className="rounded-xl bg-white/85 border border-[#DCE4E6]/80 px-3 py-2.5">
+                        <p className="text-[#516167]">{t.reminderLastCleaned}</p>
+                        <p className="mt-0.5 font-bold text-[#111C20] tabular-nums">
+                          {formatDisplayDate(reminder.lastCleanedDate, lang)}
+                        </p>
+                        <p className="text-[11px] text-[#516167] tabular-nums">
+                          {reminder.daysSince} {t.reminderDaysUnit} {t.reminderSincePrefix}
+                        </p>
+                      </div>
+                      <div className="rounded-xl bg-white/85 border border-[#DCE4E6]/80 px-3 py-2.5">
+                        <p className="text-[#516167]">{t.reminderNextDue}</p>
+                        <p
+                          className={`mt-0.5 font-bold tabular-nums ${
+                            reminder.status === 'overdue'
+                              ? 'text-[#A62E2E]'
+                              : reminder.status === 'due_soon'
+                                ? 'text-amber-700'
+                                : 'text-[#0B4F5C]'
+                          }`}
+                        >
+                          {formatDisplayDate(reminder.nextDueDate, lang)}
+                        </p>
+                        <p className="text-[11px] text-[#516167]">
+                          {reminder.intervalMonths === 3 ? t.reminderMonths3 : t.reminderMonths6}
+                        </p>
+                      </div>
+                      <div className="col-span-2 sm:col-span-1 rounded-xl bg-white/85 border border-[#DCE4E6]/80 px-3 py-2.5">
+                        <p className="text-[#516167]">{t.reminderTotalCleanings}</p>
+                        <p className="mt-0.5 font-bold text-[#111C20] text-base tabular-nums">
+                          {reminder.completedOrders.length}
+                        </p>
+                        <p className="text-[11px] text-[#516167] truncate">
+                          {reminder.lastOrder.sector}, {reminder.lastOrder.block}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="mt-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-t border-[#DCE4E6]/70 pt-4">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs font-semibold text-[#516167]">
+                    {t.reminderCycleLabel}:
+                  </span>
+                  <div className="inline-flex rounded-xl bg-[#E8F2F4] p-0.5">
+                    {([3, 6] as const).map((m) => (
+                      <button
+                        key={m}
+                        type="button"
+                        disabled={savingReminder}
+                        onClick={() => void handleChangeReminderMonths(m)}
+                        className={`min-h-[34px] rounded-lg px-3 text-xs font-semibold transition-all ${
+                          reminder.intervalMonths === m
+                            ? 'bg-white text-[#0B4F5C] shadow-xs'
+                            : 'text-[#516167] hover:text-[#111C20]'
+                        }`}
+                      >
+                        {m === 3 ? t.reminderMonths3 : t.reminderMonths6}
+                      </button>
+                    ))}
+                  </div>
+                  {reminderSaved && (
+                    <span className="text-xs font-semibold text-[#128C4A]">{t.reminderSaved}</span>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      downloadReminderIcs(
+                        reminder.lastCleanedDate,
+                        reminder.nextDueDate,
+                        reminder.intervalMonths,
+                        lang,
+                        `${reminder.lastOrder.sector}, ${reminder.lastOrder.block}`,
+                      )
+                    }
+                    className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-[#DCE4E6] bg-white px-3.5 text-xs font-semibold text-[#111C20] hover:bg-[#F6F8F8] transition-colors"
+                  >
+                    <CalendarPlus className="h-4 w-4 text-[#0B4F5C]" aria-hidden="true" />
+                    <span>{t.reminderAddCalendar}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => triggerBookAgain(reminder.lastOrder)}
+                    className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl bg-[#0B4F5C] px-4 text-xs sm:text-sm font-semibold text-white hover:bg-[#073842] transition-colors"
+                  >
+                    <RotateCcw className="h-4 w-4" aria-hidden="true" />
+                    <span>{t.reminderBookAgain}</span>
+                  </button>
+                </div>
+              </div>
+
+              <p className="mt-2 text-[11px] text-[#516167]">{t.reminderCalendarHint}</p>
+
+              {reminder.completedOrders.length > 1 && (
+                <div className="mt-3 pt-3 border-t border-[#DCE4E6]/60">
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-[#111C20] mb-2">
+                    <History className="h-3.5 w-3.5 text-[#0B4F5C]" aria-hidden="true" />
+                    <span>{t.reminderHistoryTitle}</span>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {reminder.completedOrders.map((co, idx) => (
+                      <span
+                        key={co.id}
+                        className={`rounded-lg border px-2.5 py-1 text-[11px] font-medium tabular-nums ${
+                          idx === 0
+                            ? 'border-[#0B4F5C]/30 bg-[#0B4F5C]/5 text-[#0B4F5C] font-semibold'
+                            : 'border-[#DCE4E6] bg-white text-[#516167]'
+                        }`}
+                      >
+                        {formatDisplayDate(co.date, lang)}
+                        {co.quoteAmount ? ` · ${formatCurrencyPKR(co.quoteAmount, lang)}` : ''}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
           {orders.map((order) => {
             const shortRef = order.id.slice(0, 8).toUpperCase();
             const waUrl = buildWhatsAppOrderUrl(order, lang, scheduleSettings);
@@ -391,19 +614,32 @@ export const MyOrdersView: React.FC<MyOrdersViewProps> = ({
                     </div>
                   )}
 
-                  <a
-                    href={waUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-[#128C4A]/35 bg-[#128C4A]/5 px-4 text-sm font-semibold text-[#0E703B] hover:bg-[#128C4A]/10 transition-colors"
-                  >
-                    <MessageCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
-                    <span>{t.openWhatsApp}</span>
-                  </a>
+                  <div className="flex flex-wrap gap-2">
+                    <a
+                      href={waUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl border border-[#128C4A]/35 bg-[#128C4A]/5 px-4 text-sm font-semibold text-[#0E703B] hover:bg-[#128C4A]/10 transition-colors"
+                    >
+                      <MessageCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+                      <span>{t.openWhatsApp}</span>
+                    </a>
+                    {order.status === 'completed' && (
+                      <button
+                        type="button"
+                        onClick={() => triggerBookAgain(order)}
+                        className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-[#0B4F5C] px-4 text-sm font-semibold text-white hover:bg-[#073842] transition-colors"
+                      >
+                        <RotateCcw className="h-4 w-4 shrink-0" aria-hidden="true" />
+                        <span>{t.reminderBookAgain}</span>
+                      </button>
+                    )}
+                  </div>
                 </div>
               </article>
             );
           })}
+          </div>
         </div>
       )}
     </section>

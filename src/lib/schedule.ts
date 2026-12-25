@@ -1,8 +1,12 @@
 import {
+  BAHRIA_TOWN_SECTORS,
+  LIVE_APP_URL,
   WHATSAPP_NUMBER,
   type Language,
   type OrderRecord,
+  type ReminderIntervalMonths,
   type ScheduleSettings,
+  type SectorItem,
   type SlotId,
   type TimeSlotDef,
 } from '../types';
@@ -123,11 +127,24 @@ export const DEFAULT_FRIDAY_SLOTS: TimeSlotDef[] = [
   },
 ];
 
+export const DEFAULT_SECTORS: SectorItem[] = BAHRIA_TOWN_SECTORS.map((name) => ({
+  name,
+  comingSoon: false,
+}));
+
+export function getEffectiveSectors(settings?: ScheduleSettings): SectorItem[] {
+  if (Array.isArray(settings?.sectors) && settings.sectors.length > 0) {
+    return settings.sectors;
+  }
+  return DEFAULT_SECTORS;
+}
+
 export const DEFAULT_SCHEDULE_SETTINGS: ScheduleSettings = {
   notAvailableTodayDate: '',
   blockedDates: [],
   satThuSlots: DEFAULT_SAT_THU_SLOTS,
   fridaySlots: DEFAULT_FRIDAY_SLOTS,
+  sectors: DEFAULT_SECTORS,
 };
 
 // Pakistan Standard Time (Asia/Karachi) is permanently UTC+05:00 with no DST
@@ -436,4 +453,175 @@ export function buildWhatsAppOrderUrl(
 
   const text = lines.filter(Boolean).join('\n');
   return `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(text)}`;
+}
+
+// -----------------------------------------------------------------------------
+// Tank Cleaning History & 3 / 6 Month Reminder Helpers
+// -----------------------------------------------------------------------------
+
+export function addMonthsToDateStr(dateStr: string, months: number): string {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const targetMonthIndex = (m - 1) + months;
+  const targetYear = y + Math.floor(targetMonthIndex / 12);
+  const targetMonth = ((targetMonthIndex % 12) + 12) % 12;
+  const daysInTargetMonth = new Date(Date.UTC(targetYear, targetMonth + 1, 0)).getUTCDate();
+  const safeDay = Math.min(d, daysInTargetMonth);
+  return formatDateStr(targetYear, targetMonth + 1, safeDay);
+}
+
+function dateStrToUtcDayMs(dateStr: string): number {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  return Date.UTC(y, m - 1, d);
+}
+
+export function diffDaysBetweenDateStr(fromDateStr: string, toDateStr: string): number {
+  return Math.round((dateStrToUtcDayMs(toDateStr) - dateStrToUtcDayMs(fromDateStr)) / 86400000);
+}
+
+export type ReminderStatus = 'overdue' | 'due_soon' | 'on_track';
+
+export interface CleaningReminderSummary {
+  lastOrder: OrderRecord;
+  lastCleanedDate: string;
+  completedOrders: OrderRecord[];
+  intervalMonths: ReminderIntervalMonths;
+  nextDueDate: string;
+  daysRemaining: number;
+  daysSince: number;
+  status: ReminderStatus;
+}
+
+export function buildCleaningReminderSummary(
+  orders: OrderRecord[],
+  preferredMonths?: ReminderIntervalMonths,
+  nowMs: number = Date.now(),
+): CleaningReminderSummary | null {
+  const completedOrders = orders
+    .filter((o) => o.status === 'completed')
+    .sort((a, b) => b.date.localeCompare(a.date));
+
+  if (completedOrders.length === 0) return null;
+
+  const lastOrder = completedOrders[0];
+  const lastCleanedDate = lastOrder.date;
+  const intervalMonths: ReminderIntervalMonths =
+    preferredMonths === 3 || preferredMonths === 6
+      ? preferredMonths
+      : lastOrder.reminderMonths === 6
+        ? 6
+        : 3;
+
+  const todayStr = getKarachiTodayStr(nowMs);
+  const nextDueDate = addMonthsToDateStr(lastCleanedDate, intervalMonths);
+  const daysRemaining = diffDaysBetweenDateStr(todayStr, nextDueDate);
+  const daysSince = Math.max(0, diffDaysBetweenDateStr(lastCleanedDate, todayStr));
+
+  const status: ReminderStatus =
+    daysRemaining < 0 ? 'overdue' : daysRemaining <= 14 ? 'due_soon' : 'on_track';
+
+  return {
+    lastOrder,
+    lastCleanedDate,
+    completedOrders,
+    intervalMonths,
+    nextDueDate,
+    daysRemaining,
+    daysSince,
+    status,
+  };
+}
+
+export function formatPhoneForWhatsApp(rawPhone: string): string {
+  const digits = rawPhone.replace(/\D/g, '');
+  if (!digits) return '';
+  if (digits.startsWith('00')) return digits.slice(2);
+  if (digits.startsWith('0') && digits.length === 11) return `92${digits.slice(1)}`;
+  if (digits.length === 10 && digits.startsWith('3')) return `92${digits}`;
+  return digits;
+}
+
+export function buildWhatsAppReminderUrl(
+  customerName: string,
+  phone: string,
+  lastCleanedDate: string,
+  nextDueDate: string,
+  intervalMonths: ReminderIntervalMonths,
+  lang: Language,
+): string {
+  const waPhone = formatPhoneForWhatsApp(phone);
+  if (!waPhone) return '';
+  const text =
+    lang === 'ur'
+      ? [
+          `السلام علیکم ${customerName}،`,
+          `ٹینک کیئر (بحریہ ٹاؤن لاہور) کی طرف سے یاد دہانی: آپ کے واٹر ٹینک کی آخری صفائی ${formatDisplayDate(lastCleanedDate, 'ur')} کو ہوئی تھی (${intervalMonths} ماہ کا شیڈول)۔`,
+          `صاف اور صحت مند پانی کے لیے اگلی صفائی کی متوقع تاریخ: ${formatDisplayDate(nextDueDate, 'ur')}۔`,
+          `دوبارہ بکنگ کے لیے یہاں کلک کریں: ${LIVE_APP_URL}`,
+        ].join('\n')
+      : [
+          `Assalam-o-Alaikum ${customerName},`,
+          `Reminder from TankCare (Bahria Town Lahore): your water tank was last cleaned on ${formatDisplayDate(lastCleanedDate, 'en')} (${intervalMonths}-month cycle).`,
+          `Your next recommended cleaning date is ${formatDisplayDate(nextDueDate, 'en')}.`,
+          `Book again easily here: ${LIVE_APP_URL}`,
+        ].join('\n');
+
+  return `https://wa.me/${waPhone}?text=${encodeURIComponent(text)}`;
+}
+
+export function downloadReminderIcs(
+  lastCleanedDate: string,
+  nextDueDate: string,
+  intervalMonths: ReminderIntervalMonths,
+  lang: Language,
+  areaLabel: string,
+): void {
+  const dtStart = nextDueDate.replace(/-/g, '');
+  const nextDayStr = (() => {
+    const [y, m, d] = nextDueDate.split('-').map(Number);
+    const dt = new Date(Date.UTC(y, m - 1, d + 1));
+    return formatDateStr(dt.getUTCFullYear(), dt.getUTCMonth() + 1, dt.getUTCDate()).replace(
+      /-/g,
+      '',
+    );
+  })();
+  const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
+  const summary =
+    lang === 'ur'
+      ? 'TankCare - واٹر ٹینک صفائی کا وقت'
+      : 'TankCare - Water Tank Cleaning Due';
+  const description =
+    lang === 'ur'
+      ? `آخری صفائی: ${lastCleanedDate} (${intervalMonths} ماہ بعد یاد دہانی)۔ مقام: ${areaLabel}۔ بکنگ: ${LIVE_APP_URL}`
+      : `Last cleaned: ${lastCleanedDate} (${intervalMonths}-month reminder). Area: ${areaLabel}. Book again: ${LIVE_APP_URL}`;
+
+  const ics = [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//TankCare//Bahria Town Lahore//EN',
+    'CALSCALE:GREGORIAN',
+    'BEGIN:VEVENT',
+    `UID:tankcare-reminder-${dtStart}-${intervalMonths}m@tankcare`,
+    `DTSTAMP:${stamp}`,
+    `DTSTART;VALUE=DATE:${dtStart}`,
+    `DTEND;VALUE=DATE:${nextDayStr}`,
+    `SUMMARY:${summary}`,
+    `DESCRIPTION:${description}`,
+    'BEGIN:VALARM',
+    'TRIGGER:-P1D',
+    'ACTION:DISPLAY',
+    `DESCRIPTION:${summary}`,
+    'END:VALARM',
+    'END:VEVENT',
+    'END:VCALENDAR',
+  ].join('\r\n');
+
+  const blob = new Blob([ics], { type: 'text/calendar;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `tankcare-reminder-${nextDueDate}.ics`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }

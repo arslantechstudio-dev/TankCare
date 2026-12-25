@@ -18,6 +18,8 @@ export type SlotLockKind = 'booked' | 'blocked';
 
 export const ADMIN_EMAIL = 'arslanhyder028@gmail.com';
 export const WHATSAPP_NUMBER = '923035378343';
+export const LIVE_APP_URL = 'https://arslantechstudio-dev.github.io/TankCare/';
+export type ReminderIntervalMonths = 3 | 6;
 
 // Synced directly from firebase-blueprint.json
 export const FIELD_LIMITS = {
@@ -44,6 +46,7 @@ export const FIELD_LIMITS = {
   quoteMax: 500000,
   maxSlotsPerGroup: 12,
   maxBlockedDates: 120,
+  maxSectors: 50,
 } as const;
 
 export interface TimeSlotDef {
@@ -58,11 +61,17 @@ export interface TimeSlotDef {
   shortUr?: string;
 }
 
+export interface SectorItem {
+  name: string;
+  comingSoon?: boolean;
+}
+
 export interface ScheduleSettings {
   notAvailableTodayDate: string; // '' or YYYY-MM-DD in Asia/Karachi
   blockedDates: string[]; // array of YYYY-MM-DD
   satThuSlots: TimeSlotDef[];
   fridaySlots: TimeSlotDef[];
+  sectors?: SectorItem[];
   updatedAt?: Timestamp | null;
 }
 
@@ -88,11 +97,26 @@ export interface OrderRecord {
   adminNote: string;
   beforePhotoUrl?: string;
   afterPhotoUrl?: string;
+  hasBeforePhoto?: boolean;
+  hasAfterPhoto?: boolean;
+  reminderMonths?: ReminderIntervalMonths;
   rating?: number | null;
   ratingComment?: string;
   preferredLang: Language;
   createdAt?: Timestamp | null;
   updatedAt?: Timestamp | null;
+}
+
+export interface BookingPrefill {
+  customerName: string;
+  phone: string;
+  sector: string;
+  block: string;
+  houseAddress: string;
+  mapLocationUrl?: string;
+  tankType: TankType;
+  tankSize: string;
+  tankCount: number;
 }
 
 export interface SlotLockRecord {
@@ -108,6 +132,7 @@ export interface SlotLockRecord {
 export interface UserPreferenceRecord {
   displayName: string;
   preferredLang: Language;
+  reminderMonths?: ReminderIntervalMonths;
   createdAt?: Timestamp | null;
   updatedAt?: Timestamp | null;
 }
